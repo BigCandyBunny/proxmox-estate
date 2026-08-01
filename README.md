@@ -3,8 +3,8 @@
 OpenTofu description of the VM estate on `pve.justresults.no` (192.0.2.11), a single PVE 9.1.7
 node. Written 2026-08-01 against the estate as it actually is, not as it was assumed to be.
 
-**Status: adopted, never applied.** `tofu plan` reports `5 to import, 0 to add, 0 to change,
-0 to destroy`. No `tofu apply` has been run and no state file exists.
+**Status: eight VMs adopted and tagged.** `tofu plan` reports `No changes. Your infrastructure
+matches the configuration.` Two VMs remain inventory-only; see below.
 
 ## Why this exists
 
@@ -46,18 +46,20 @@ managed = { for k, v in local.vms : k => v
             if alltrue([for d in v.disks : floor(d.size) == d.size]) }
 ```
 
-**Managed (5)** — `prod` 229, `n8n` 230, `web` 420, `aiec` 421, `dvlp` 428. All Gen B, all
-whole-gigabyte disks.
+**Managed (8)** — `vbtpro` 222, `jesse` 224, `nfs` 226, `prod` 229, `n8n` 230, `web` 420,
+`aiec` 421, `dvlp` 428.
 
-**Inventory-only (5)** — `vbtpro` 222, `jesse` 224, `nfs` 226, `fin` 423, `ai` 425. All Gen A, and
-every one has a disk that is **not a whole number of gibibytes**: 39424M, 17920M, 13824M, 107008M,
-91648M — 38.5, 17.5, 13.5, 104.5 and 89.5 GiB.
+**Inventory-only (2)** — `fin` 423 (104.5 GiB) and `ai` 425 (89.5 GiB).
 
-The bpg provider types `disk.size` as *"The disk size in gigabytes"* and rejects `38.5` outright
-(`Attribute must be a whole number, got 38.5`, confirmed by plan on 2026-08-01). Rounding up would
-**grow a live production disk** on the next apply; rounding down is impossible. So these five are
-described here and never managed. They still appear in the Ansible inventory, which reads
-`local.vms` rather than the resources — `ai` 425 is a `claude_vm` and is not lost.
+The bpg provider types `disk.size` as *"The disk size in gigabytes"* and rejects a fraction outright
+(`Attribute must be a whole number, got 38.5`, confirmed by plan on 2026-08-01). Five Gen A VMs had
+fractional disks. Three were stopped, so their disks were grown to the next whole GiB — 222
+38.5→39, 224 17.5→18, 226 13.5→14, half a gigabyte each on `fast10` — and they adopted cleanly.
+
+**Growing a disk is irreversible**: neither Proxmox nor ZFS can shrink one. That is why it was done
+only on powered-off VMs. `fin` 423 and `ai` 425 are running production and stay inventory-only until
+they are stopped or rebuilt from template 8003. They still appear in the Ansible inventory, which
+reads `local.vms` rather than the resources, so `ai` 425 is not lost from `claude_vms`.
 
 **Out of scope entirely** — `327 win` (Windows Server 2025 on OVMF with a TPM; modelling
 `efi_disk`/`tpm_state` to import it risks rebuilding a machine Tofu buys nothing for), and templates
@@ -79,8 +81,9 @@ Adoption must change nothing, so the config mirrors reality even where reality i
 
 - **`on_boot = false`** — no managed VM sets it; only 327 does. Declaring `true` would silently
   change boot behaviour on five machines.
-- **`tags = []`** — no VM on the node carries a tag. Tagging is the *next* commit, and the point at
-  which the inventory can read tags instead of `local.vms`.
+- **`tags`** — `tofu` marks Tofu ownership, `claude_vms` marks which hosts get the Claude standard.
+  Generation is deliberately *not* tagged: it is already in `local.vms`, and a `gen-b` tag becomes a
+  lie the moment the host is rebuilt from 8003.
 - **No `agent` block** — the guest agent is absent everywhere. Declaring one writes config where
   there is none, and enabling it before a host is rebuilt from 8003 would make the provider block
   waiting for an IP that never arrives.
@@ -95,9 +98,10 @@ required. The warning is unavoidable until the provider changes its schema.
 
 ## Next
 
-1. **Tag the managed VMs** (`claude_vms`, `gen-a`/`gen-b`) as a standalone commit, then switch the
-   inventory output to read tags.
-2. **Wire the inventory into `claude-vm-standard`** and delete `ansible/inventory.ini`.
-3. **Rebuild a Gen A host from template 8003.** Its disk becomes a whole number of GiB, and it moves
-   from inventory-only to managed on its own — no code change needed, because `local.managed` is
-   computed. `aiec` 421 is the natural first candidate.
+1. **Wire the inventory into `claude-vm-standard`** and delete `ansible/inventory.ini`. All four
+   `claude_vms` are now discoverable by tag — but note `ai` 425 is tagged **by hand**, since Tofu
+   does not manage it. That hand tag is load-bearing until 425 is adopted.
+2. **Adopt `fin` 423 and `ai` 425** next time either is stopped for maintenance: grow the disk to
+   the next whole GiB and they join `managed` by themselves.
+3. **Back up the state file.** It is local and gitignored. From here `tofu apply` can modify real
+   VMs, and `prevent_destroy` is the only thing between a bad edit and a deleted machine.

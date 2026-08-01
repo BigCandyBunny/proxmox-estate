@@ -26,7 +26,7 @@ locals {
       ipv4        = null # dhcp
       claude_vm   = false
       disks = [
-        { interface = "scsi0", datastore_id = "fast10", size = 38.5, ssd = true },
+        { interface = "scsi0", datastore_id = "fast10", size = 39, ssd = true },
         { interface = "scsi1", datastore_id = "tank10", size = 500, ssd = true },
       ]
     }
@@ -43,7 +43,7 @@ locals {
       claude_vm   = false
       # Note sata0, not scsi1 — the only VM in the estate with a SATA disk.
       disks = [
-        { interface = "scsi0", datastore_id = "fast10", size = 17.5, ssd = true },
+        { interface = "scsi0", datastore_id = "fast10", size = 18, ssd = true },
         { interface = "sata0", datastore_id = "tank10", size = 200, ssd = false },
       ]
     }
@@ -59,7 +59,7 @@ locals {
       ipv4        = null
       claude_vm   = false
       disks = [
-        { interface = "scsi0", datastore_id = "fast10", size = 13.5, ssd = true },
+        { interface = "scsi0", datastore_id = "fast10", size = 14, ssd = true },
         { interface = "scsi1", datastore_id = "tank10", size = 50, ssd = false },
       ]
     }
@@ -177,13 +177,19 @@ locals {
   # someone has to remember to update.
   #
   # The bpg provider expresses disk size as WHOLE GIGABYTES ("The disk size in
-  # gigabytes", type number, rejects 38.5). Five Gen A VMs have disks that are not
-  # a whole number of GiB — 39424M, 17920M, 13824M, 107008M, 91648M, i.e. 38.5,
-  # 17.5, 13.5, 104.5 and 89.5 GiB. They are literally unrepresentable in the
-  # schema. Rounding up would GROW a live production disk on the next apply, and
-  # rounding down is not possible at all, so they are inventory-only: described
-  # here, never managed. Verified against `tofu plan` on 2026-08-01, which failed
-  # with "Attribute must be a whole number, got 38.5" on exactly these five.
+  # gigabytes", type number) and rejects a fraction outright — "Attribute must be
+  # a whole number, got 38.5", confirmed by plan on 2026-08-01. Five Gen A VMs had
+  # disks that were not a whole number of GiB.
+  #
+  # Three of them were stopped, so their disks were grown to the next whole GiB
+  # (222 38.5->39, 224 17.5->18, 226 13.5->14; +0.5G each on fast10) and they
+  # adopted cleanly. Growing a disk is IRREVERSIBLE — neither Proxmox nor ZFS can
+  # shrink — which is why it was done only where the VM was powered off.
+  #
+  # Two remain: fin/423 at 104.5 GiB and ai/425 at 89.5 GiB, both running
+  # production. They stay inventory-only until they are stopped or rebuilt from
+  # template 8003. No code change is needed when that happens — this filter is
+  # computed, so a whole-GiB disk moves the VM into `managed` on its own.
   managed = {
     for k, v in local.vms : k => v
     if alltrue([for d in v.disks : floor(d.size) == d.size])
@@ -302,15 +308,26 @@ resource "proxmox_virtual_environment_vm" "estate" {
         username = "leif"
         keys     = [var.ssh_public_key]
       }
-      dynamic "ip_config" {
-        for_each = each.value.ipv4 == null ? [] : [1]
-        content {
-          ipv4 {
-            address = each.value.ipv4
-            gateway = var.gateway
-          }
+      # Always present on Gen A, even for the DHCP hosts: reality carries
+      # `ipconfig0: ip=dhcp`, so omitting this block makes the provider propose
+      # REMOVING the cloud-init network config from a live VM.
+      ip_config {
+        ipv4 {
+          address = each.value.ipv4 == null ? "dhcp" : each.value.ipv4
+          gateway = each.value.ipv4 == null ? null : var.gateway
         }
       }
+    }
+  }
+
+  # Gen A boots with a serial console (`serial0: socket`, `vga: serial0`), which
+  # is how these machines are reachable when networking misbehaves. Not declaring
+  # it makes the provider propose removing it — losing the out-of-band console on
+  # exactly the machines most likely to need one.
+  dynamic "serial_device" {
+    for_each = each.value.generation == "A" ? [1] : []
+    content {
+      device = "socket"
     }
   }
 
