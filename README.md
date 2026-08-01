@@ -18,6 +18,42 @@ Not to create VMs — they all exist already. Two reasons:
 At eleven VMs, Tofu's honest value is documentation and repeatability, not speed. It pays back the
 first time a box is rebuilt from scratch.
 
+## State backup
+
+`terraform.tfstate` is the only record of which nine VMs Tofu owns. Lose it and you re-import them
+all by hand — and until you do, `tofu apply` reads every VM as absent and tries to **create** them
+against VMIDs that already exist. `prevent_destroy` does not help there: it guards deletion, not
+creation.
+
+It stays gitignored — it holds cipassword hashes and ssh keys in clear, so the repo is not the
+backup. Instead it is copied to the same TrueNAS box that holds the vzdump archives, reached through
+the PVE node which mounts the NFS export:
+
+```
+./scripts/apply.sh            # backs up, applies, backs up again
+./scripts/backup_state.py     # after a manual apply
+./scripts/backup_state.py --list
+```
+
+Snapshots land in `/mnt/pve/proxmox_backup/tofu-state/`, mode 600, **beside** `dump/` rather than
+inside it so `pvesm` never lists them as guest backups. Names are content-addressed —
+`tfstate-<utc>-s<serial>-<sha8>.json.gz` — so a run that changes nothing uploads nothing, and
+reverting to an earlier state is recognised rather than stored twice. Thirty are kept.
+
+`apply.sh` backs up **before** as well as after: the "before" copy is what you restore if an apply
+leaves state wrong, and it is free when unchanged. If the apply succeeds but the backup fails, it
+says so loudly and exits 3 — the apply is not re-run to "fix" it.
+
+**Honest limitation:** OpenTofu has no post-apply hook, so this is a wrapper, and a bare
+`tofu apply` bypasses it. Alias it, or run `backup_state.py` yourself afterwards.
+
+To restore:
+
+```
+ssh root@192.0.2.11 'zcat /mnt/pve/proxmox_backup/tofu-state/<snapshot>' > terraform.tfstate
+tofu plan     # must report no changes
+```
+
 ## Setup
 
 ```
