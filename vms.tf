@@ -214,10 +214,21 @@ resource "proxmox_virtual_environment_vm" "estate" {
   vm_id       = each.value.vm_id
   name        = each.key
   description = each.value.description
-  # NOT tagged yet, deliberately. No VM on the node carries a tag, so setting
-  # them here would make adoption a mutation. Tagging is the next commit, and the
-  # point at which the inventory below can read tags instead of this file.
-  tags = []
+  # Two tags, each with a job:
+  #   claude_vms — "which machines get the Claude standard" becomes a fact about
+  #                the estate rather than a line in a file someone must remember
+  #                to update. This is what the Ansible inventory reads.
+  #   tofu       — marks ownership. In the PVE UI a tagged VM is one where a
+  #                hand edit will be reverted by the next apply; an untagged one
+  #                is hand-managed. Without this the boundary is invisible.
+  #
+  # Deliberately NOT tagging generation. It is already recorded in local.vms, and
+  # a gen-b tag becomes a lie the moment the host is rebuilt from template 8003 —
+  # which is exactly the stale-metadata problem tagging is meant to solve.
+  #
+  # Proxmox sorts tags alphabetically and lowercases them; sort() here so the
+  # config matches what the API returns and the plan does not churn.
+  tags = sort(concat(["tofu"], each.value.claude_vm ? ["claude_vms"] : []))
 
   # Adopting running machines. Tofu must not decide their power state.
   # on_boot is false across the managed set — only 327 (Windows, unmanaged) sets
