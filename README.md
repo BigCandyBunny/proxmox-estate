@@ -30,6 +30,15 @@ The token is `root@pam!claude-api-user`. Its secret never enters this repo.
 
 ## The rule
 
+**A clean plan is not a safe plan.** Adopting `ai`/425 reported `1 to change` with a single `cdrom`
+diff, and the apply **rebooted the VM** — 1m51s, uptime back to zero, an unannounced outage on the
+host running Hermes. Nothing in the plan said so. `0 to destroy` means nothing will be deleted; it
+says nothing about downtime.
+
+Every resource now sets `reboot_after_update = false` (the provider defaults it to **true**). A
+change that needs a power cycle fails loudly instead of taking one, and the restart becomes a
+deliberate `qm shutdown` / `qm start` in a window you chose.
+
 **Never reconcile by applying.** A plan that proposes changes means *this file does not yet describe
 the machine*, not that the machine has drifted. Fix the HCL until the plan is empty. Applying a
 mismatch rewrites live production VMs to match a guess.
@@ -46,10 +55,10 @@ managed = { for k, v in local.vms : k => v
             if alltrue([for d in v.disks : floor(d.size) == d.size]) }
 ```
 
-**Managed (8)** — `vbtpro` 222, `jesse` 224, `nfs` 226, `prod` 229, `n8n` 230, `web` 420,
-`aiec` 421, `dvlp` 428.
+**Managed (9)** — `vbtpro` 222, `jesse` 224, `nfs` 226, `prod` 229, `n8n` 230, `web` 420,
+`aiec` 421, `ai` 425, `dvlp` 428.
 
-**Inventory-only (2)** — `fin` 423 (104.5 GiB) and `ai` 425 (89.5 GiB).
+**Inventory-only (1)** — `fin` 423 (104.5 GiB).
 
 The bpg provider types `disk.size` as *"The disk size in gigabytes"* and rejects a fraction outright
 (`Attribute must be a whole number, got 38.5`, confirmed by plan on 2026-08-01). Five Gen A VMs had
@@ -101,7 +110,7 @@ required. The warning is unavoidable until the provider changes its schema.
 1. **Wire the inventory into `claude-vm-standard`** and delete `ansible/inventory.ini`. All four
    `claude_vms` are now discoverable by tag — but note `ai` 425 is tagged **by hand**, since Tofu
    does not manage it. That hand tag is load-bearing until 425 is adopted.
-2. **Adopt `fin` 423 and `ai` 425** next time either is stopped for maintenance: grow the disk to
-   the next whole GiB and they join `managed` by themselves.
+2. **Adopt `fin` 423** next time it is stopped for maintenance: grow its disk 104.5 → 105 GiB and it
+   joins `managed` by itself. It is the last Gen A machine outside Tofu.
 3. **Back up the state file.** It is local and gitignored. From here `tofu apply` can modify real
    VMs, and `prevent_destroy` is the only thing between a bad edit and a deleted machine.

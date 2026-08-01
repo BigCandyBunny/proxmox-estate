@@ -141,8 +141,17 @@ locals {
     }
 
     ai = {
-      vm_id       = 425
-      description = "dvlp-app-ibkr400"
+      vm_id = 425
+      # The stray `scsi1: tank10:vm-101-disk-0...` is real: an old edit left it in
+      # the description, referring to a VM that no longer exists. Matched
+      # verbatim, not tidied — same rule as n8n's leading '#'. Proxmox stores it
+      # URL-encoded (%0A, %3A) but the provider decodes it, so it is written here
+      # decoded; the encoded form does not match and churns the plan forever.
+      description = <<-EOT
+        dvlp-app-ibkr400
+
+        scsi1: tank10:vm-101-disk-0,backup=0,size=250G,ssd=1
+      EOT
       cores       = 2
       memory      = 32768
       cpu_type    = "host"
@@ -151,8 +160,27 @@ locals {
       ipv4        = "192.0.2.25/24"
       claude_vm   = true
       disks = [
-        { interface = "scsi0", datastore_id = "fast10", size = 89.5, ssd = true },
+        { interface = "scsi0", datastore_id = "fast10", size = 90, ssd = true },
       ]
+
+      # Converged to the template 8003 shape on 2026-08-01: disk grown 89.5 -> 90
+      # GiB, then virtio-scsi-single + iothread + numa off + guest agent +
+      # NIC firewall. `generation` above stays "A" because it records when the
+      # machine was BUILT, which no later change can alter; these fields record
+      # what it is NOW. The two must not be conflated.
+      #
+      # cpu_type stays "host" deliberately. 8003 uses x86-64-v2-AES, a baseline
+      # chosen for live-migration portability — worthless on a single node, and
+      # it would cost this host AVX2/AVX-512, which is exactly what an inference
+      # box should not give up.
+      scsi_hw  = "virtio-scsi-single"
+      iothread = true
+      numa     = false
+      firewall = true
+      agent    = true
+      cdrom    = true # sata0: cdrom, an empty drive; declaring it stops the
+      # provider proposing its removal
+      dns = { domain = "ai.home.justresults.no", servers = ["192.0.2.1"] }
     }
 
     dvlp = {
@@ -242,11 +270,21 @@ resource "proxmox_virtual_environment_vm" "estate" {
   started = true
   on_boot = false
 
+  # Learned the hard way on 2026-08-01: adopting `ai` reported "1 to change"
+  # with only a cdrom diff, and the apply REBOOTED the VM — 1m51s, uptime back
+  # to zero, an unannounced outage on the host running Hermes. Nothing in the
+  # plan said so; "0 to destroy" is not the same as "no downtime".
+  #
+  # false means the provider may not power-cycle a VM to land an update. A change
+  # that needs a restart now fails loudly instead, and the restart becomes a
+  # deliberate `qm shutdown`/`qm start` in a window you chose.
+  reboot_after_update = false
+
   cpu {
     cores   = each.value.cores
     sockets = 2 # uniform across the estate
     type    = each.value.cpu_type
-    numa    = each.value.generation == "A"
+    numa    = try(each.value.numa, each.value.generation == "A")
   }
 
   memory {
@@ -258,9 +296,10 @@ resource "proxmox_virtual_environment_vm" "estate" {
   }
 
   # Gen B uses virtio-scsi-single with iothread; Gen A uses virtio-scsi-pci
-  # without. Recording the difference rather than normalising it — normalising
-  # here would rewrite live disk controllers on the next apply.
-  scsi_hardware = each.value.generation == "B" ? "virtio-scsi-single" : "virtio-scsi-pci"
+  # without. Recorded, not normalised — normalising here would rewrite live disk
+  # controllers on the next apply. A VM converged to the 8003 shape overrides the
+  # generation default explicitly (see `ai`).
+  scsi_hardware = try(each.value.scsi_hw, each.value.generation == "B" ? "virtio-scsi-single" : "virtio-scsi-pci")
 
   dynamic "disk" {
     for_each = each.value.disks
@@ -269,7 +308,7 @@ resource "proxmox_virtual_environment_vm" "estate" {
       datastore_id = disk.value.datastore_id
       size         = disk.value.size
       ssd          = disk.value.ssd
-      iothread     = each.value.generation == "B"
+      iothread     = try(each.value.iothread, each.value.generation == "B")
     }
   }
 
@@ -280,7 +319,7 @@ resource "proxmox_virtual_environment_vm" "estate" {
     model       = "virtio"
     mac_address = each.value.mac_address
     # Gen B sets firewall=1 on the NIC; Gen A does not.
-    firewall = each.value.generation == "B"
+    firewall = try(each.value.firewall, each.value.generation == "B")
     # The provider deprecates `enabled` and suggests removing the block instead,
     # but this is a required field of a required object — it cannot be omitted.
     # The warning is unavoidable until the provider changes the schema.
@@ -293,10 +332,27 @@ resource "proxmox_virtual_environment_vm" "estate" {
     vlan_id      = null # the bridge is not VLAN-aware
   }]
 
-  # No agent block: the guest agent is absent on every pre-existing VM, and
-  # declaring one here writes config where there is none. Enabling it before a
-  # host is rebuilt from template 8003 would also make the provider block waiting
-  # for an IP that never arrives.
+  # The guest agent is absent on every VM that has not been converged to the
+  # 8003 shape, so no block is emitted for them: declaring one writes config
+  # where there is none, and enabling it would make the provider block waiting
+  # for an IP that never arrives. `ai` has it installed and answering.
+  dynamic "agent" {
+    for_each = try(each.value.agent, false) ? [1] : []
+    content {
+      enabled = true
+    }
+  }
+
+  # An empty CD drive on sata0. Only `ai` has one; not declaring it makes the
+  # provider propose removing it.
+  dynamic "cdrom" {
+    for_each = try(each.value.cdrom, false) ? [1] : []
+    content {
+      interface = "sata0"
+      # Defaults to false, which would disable a drive that is really there.
+      enabled = true
+    }
+  }
 
   # Only Gen A has a cloud-init drive. Gen B has none at all, which is the
   # defect — a Gen B machine cannot be reconfigured without touching it by hand.
@@ -308,6 +364,16 @@ resource "proxmox_virtual_environment_vm" "estate" {
         username = "leif"
         keys     = [var.ssh_public_key]
       }
+      # Only `ai` and `fin` set a search domain and nameserver. Omitting the
+      # block where one exists proposes deleting the guest's DNS config.
+      dynamic "dns" {
+        for_each = try([each.value.dns], [])
+        content {
+          domain  = dns.value.domain
+          servers = dns.value.servers
+        }
+      }
+
       # Always present on Gen A, even for the DHCP hosts: reality carries
       # `ipconfig0: ip=dhcp`, so omitting this block makes the provider propose
       # REMOVING the cloud-init network config from a live VM.
@@ -341,6 +407,11 @@ resource "proxmox_virtual_environment_vm" "estate" {
       initialization[0].user_account[0].password,
       # Set at build time and meaningless to reconcile against a hand-built VM.
       started,
+      # The provider cannot round-trip an EMPTY cdrom drive: it reads back
+      # `enabled = false` for `sata0: cdrom,media=cdrom` however it is written,
+      # so the config and the read never agree and the diff is perpetual. Left
+      # unignored it would re-apply — and therefore re-reboot — on every run.
+      cdrom,
     ]
   }
 }
