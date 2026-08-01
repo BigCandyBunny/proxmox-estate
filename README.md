@@ -66,9 +66,12 @@ fractional disks. Three were stopped, so their disks were grown to the next whol
 38.5→39, 224 17.5→18, 226 13.5→14, half a gigabyte each on `fast10` — and they adopted cleanly.
 
 **Growing a disk is irreversible**: neither Proxmox nor ZFS can shrink one. That is why it was done
-only on powered-off VMs. `fin` 423 and `ai` 425 are running production and stay inventory-only until
-they are stopped or rebuilt from template 8003. They still appear in the Ansible inventory, which
-reads `local.vms` rather than the resources, so `ai` 425 is not lost from `claude_vms`.
+only on powered-off VMs — except `ai`, whose disk was grown online (89.5 → 90 GiB) and then
+converged on the 8003 shape during a planned window.
+
+`fin` 423 is the last one left at 104.5 GiB. It stays inventory-only until it is stopped or rebuilt
+from template 8003. It still appears in the Ansible inventory, which reads `local.vms` rather than
+the resources, so it is not lost.
 
 **Out of scope entirely** — `327 win` (Windows Server 2025 on OVMF with a TPM; modelling
 `efi_disk`/`tpm_state` to import it risks rebuilding a machine Tofu buys nothing for), and templates
@@ -107,10 +110,7 @@ required. The warning is unavoidable until the provider changes its schema.
 
 ## Next
 
-1. **Wire the inventory into `claude-vm-standard`** and delete `ansible/inventory.ini`. All four
-   `claude_vms` are now discoverable by tag — but note `ai` 425 is tagged **by hand**, since Tofu
-   does not manage it. That hand tag is load-bearing until 425 is adopted.
-2. **Adopt `fin` 423** next time it is stopped for maintenance: grow its disk 104.5 → 105 GiB and it
+1. **Adopt `fin` 423** next time it is stopped for maintenance: grow its disk 104.5 → 105 GiB and it
    joins `managed` by itself. It is the last Gen A machine outside Tofu.
-3. **Back up the state file.** It is local and gitignored. From here `tofu apply` can modify real
+2. **Back up the state file.** It is local and gitignored. From here `tofu apply` can modify real
    VMs, and `prevent_destroy` is the only thing between a bad edit and a deleted machine.

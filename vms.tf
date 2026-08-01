@@ -141,17 +141,20 @@ locals {
     }
 
     ai = {
-      vm_id = 425
-      # The stray `scsi1: tank10:vm-101-disk-0...` is real: an old edit left it in
-      # the description, referring to a VM that no longer exists. Matched
-      # verbatim, not tidied — same rule as n8n's leading '#'. Proxmox stores it
-      # URL-encoded (%0A, %3A) but the provider decodes it, so it is written here
-      # decoded; the encoded form does not match and churns the plan forever.
-      description = <<-EOT
-        dvlp-app-ibkr400
-
-        scsi1: tank10:vm-101-disk-0,backup=0,size=250G,ssd=1
-      EOT
+      # Renumbered 425 -> 225 on 2026-08-01 by backup + restore, because the
+      # estate's VMID convention encodes class in the leading digit: 2xx is prod,
+      # 4xx is dvlp. Hermes is production, so a 4xx id was a standing lie. 225
+      # was free and 225 % 100 == 25, so the .25 address is unchanged.
+      #
+      # Tofu could not do this: vm_id is force-new, so changing it plans a
+      # destroy/create — caught by prevent_destroy. The renumber happened on the
+      # hypervisor and was re-imported here.
+      vm_id = 225
+      # Was `dvlp-app-ibkr400` plus a corrupted `scsi1: tank10:vm-101-disk-0`
+      # fragment pointing at a VM that no longer exists. Replaced rather than
+      # matched verbatim: the machine changed class, so the description had to.
+      # 207 continues the prod build sequence (vbt201 ... ubuntu206).
+      description = "prod-ai-hermes207"
       cores       = 2
       memory      = 32768
       cpu_type    = "host"
@@ -214,10 +217,11 @@ locals {
   # adopted cleanly. Growing a disk is IRREVERSIBLE — neither Proxmox nor ZFS can
   # shrink — which is why it was done only where the VM was powered off.
   #
-  # Two remain: fin/423 at 104.5 GiB and ai/425 at 89.5 GiB, both running
-  # production. They stay inventory-only until they are stopped or rebuilt from
-  # template 8003. No code change is needed when that happens — this filter is
-  # computed, so a whole-GiB disk moves the VM into `managed` on its own.
+  # `ai` was the fourth: grown 89.5 -> 90 GiB online, then converged on the 8003
+  # shape and renumbered 425 -> 225. One remains: fin/423 at 104.5 GiB, running
+  # production, inventory-only until it is stopped or rebuilt from template 8003.
+  # No code change is needed when that happens — this filter is computed, so a
+  # whole-GiB disk moves the VM into `managed` on its own.
   managed = {
     for k, v in local.vms : k => v
     if alltrue([for d in v.disks : floor(d.size) == d.size])
