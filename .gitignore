@@ -1,0 +1,14 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+
+# Never commit credentials. The API token comes from the environment:
+#   export PROXMOX_VE_API_TOKEN="$(cat ~/.config/pve-token)"
+*.tfvars
+*.auto.tfvars
+!example.tfvars
+
+# .terraform.lock.hcl is deliberately NOT ignored — pinning the provider hash is
+# the point of it.

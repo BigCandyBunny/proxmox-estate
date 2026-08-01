@@ -1,0 +1,318 @@
+# The VM estate, as it actually is on pve.justresults.no (verified 2026-08-01).
+#
+# NOTHING HERE HAS BEEN APPLIED. These resources describe eleven VMs that already
+# exist and were built by hand; `imports.tf` adopts them into state. Read the
+# README before running anything — a blind `tofu apply` against this file is the
+# one way to turn a documentation exercise into an outage.
+#
+# Convention preserved from the hand-built estate: the VMID's last two digits are
+# the IP's last octet (420 -> .20, 229 -> .29), and the description prefix is the
+# class (prod-, dvlp-, temp-).
+
+locals {
+  # Two generations, built a year apart, and the difference is the whole reason
+  # this file exists. Gen A (Nov 2024, qemu 9.0.2) has cloud-init and cpu "host";
+  # Gen B (Nov 2025, qemu 10.0.2) has neither cloud-init nor sshkeys. Modelling
+  # them in one map is what makes the drift visible instead of anecdotal.
+  vms = {
+    vbtpro = {
+      vm_id       = 222
+      description = "prod-app-vbt201"
+      cores       = 2
+      memory      = 32768
+      cpu_type    = "host"
+      generation  = "A"
+      mac_address = "BC:24:11:F9:9E:37"
+      ipv4        = null # dhcp
+      claude_vm   = false
+      disks = [
+        { interface = "scsi0", datastore_id = "fast10", size = 38.5, ssd = true },
+        { interface = "scsi1", datastore_id = "tank10", size = 500, ssd = true },
+      ]
+    }
+
+    jesse = {
+      vm_id       = 224
+      description = "prod-app-jesse202"
+      cores       = 4
+      memory      = 8192
+      cpu_type    = "host"
+      generation  = "A"
+      mac_address = "BC:24:11:31:1E:65"
+      ipv4        = null
+      claude_vm   = false
+      # Note sata0, not scsi1 — the only VM in the estate with a SATA disk.
+      disks = [
+        { interface = "scsi0", datastore_id = "fast10", size = 17.5, ssd = true },
+        { interface = "sata0", datastore_id = "tank10", size = 200, ssd = false },
+      ]
+    }
+
+    nfs = {
+      vm_id       = 226
+      description = "prod-nfs-ubuntu205"
+      cores       = 2
+      memory      = 16384
+      cpu_type    = "host"
+      generation  = "A"
+      mac_address = "BC:24:11:44:A8:36"
+      ipv4        = null
+      claude_vm   = false
+      disks = [
+        { interface = "scsi0", datastore_id = "fast10", size = 13.5, ssd = true },
+        { interface = "scsi1", datastore_id = "tank10", size = 50, ssd = false },
+      ]
+    }
+
+    prod = {
+      vm_id       = 229
+      description = "prod-app-py203"
+      cores       = 2
+      memory      = 32768
+      cpu_type    = "x86-64-v2-AES"
+      generation  = "B"
+      mac_address = "BC:24:11:5D:0E:CB"
+      ipv4        = null
+      claude_vm   = false # deliberately out; see ansible/inventory.ini
+      disks = [
+        { interface = "scsi0", datastore_id = "local-lvm", size = 64, ssd = false },
+      ]
+    }
+
+    n8n = {
+      vm_id       = 230
+      description = "#prod-app-n8n204" # the leading # is real; do not "fix" it
+      cores       = 4
+      memory      = 32768
+      cpu_type    = "x86-64-v2-AES"
+      generation  = "B"
+      mac_address = "BC:24:11:81:94:47"
+      ipv4        = null
+      claude_vm   = false
+      disks = [
+        { interface = "scsi0", datastore_id = "local-lvm", size = 50, ssd = false },
+      ]
+    }
+
+    web = {
+      vm_id       = 420
+      description = "temp-nfs-ubuntu206" # stale: cloned from 8001, never renamed
+      cores       = 2
+      memory      = 32768
+      cpu_type    = "x86-64-v2-AES"
+      generation  = "B"
+      mac_address = "BC:24:11:A3:6C:FD"
+      ipv4        = null
+      claude_vm   = true
+      disks = [
+        { interface = "scsi0", datastore_id = "local-lvm", size = 32, ssd = false },
+      ]
+    }
+
+    aiec = {
+      vm_id       = 421
+      description = "temp-nfs-ubuntu206" # stale, same as 420
+      cores       = 2
+      memory      = 32768
+      cpu_type    = "x86-64-v2-AES"
+      generation  = "B"
+      mac_address = "BC:24:11:B8:04:FE"
+      ipv4        = null
+      claude_vm   = true
+      disks = [
+        { interface = "scsi0", datastore_id = "local-lvm", size = 32, ssd = false },
+      ]
+    }
+
+    fin = {
+      vm_id       = 423
+      description = "dvlp-app-py401"
+      cores       = 2
+      memory      = 16384
+      cpu_type    = "host"
+      generation  = "A"
+      mac_address = "BC:24:11:9C:93:06"
+      ipv4        = "192.0.2.23/24"
+      claude_vm   = false
+      disks = [
+        { interface = "scsi0", datastore_id = "fast10", size = 104.5, ssd = true },
+        { interface = "scsi1", datastore_id = "tank10", size = 500, ssd = false },
+      ]
+    }
+
+    ai = {
+      vm_id       = 425
+      description = "dvlp-app-ibkr400"
+      cores       = 2
+      memory      = 32768
+      cpu_type    = "host"
+      generation  = "A"
+      mac_address = "BC:24:11:31:27:54"
+      ipv4        = "192.0.2.25/24"
+      claude_vm   = true
+      disks = [
+        { interface = "scsi0", datastore_id = "fast10", size = 89.5, ssd = true },
+      ]
+    }
+
+    dvlp = {
+      vm_id       = 428
+      description = "dvlp-app-py403"
+      cores       = 2
+      memory      = 32768
+      cpu_type    = "x86-64-v2-AES"
+      generation  = "B"
+      mac_address = "BC:24:11:5A:5F:AA"
+      ipv4        = null
+      claude_vm   = true
+      disks = [
+        { interface = "scsi0", datastore_id = "local-lvm", size = 64, ssd = false },
+        { interface = "scsi1", datastore_id = "fast10", size = 60, ssd = true },
+        { interface = "scsi2", datastore_id = "tank10", size = 200, ssd = false },
+      ]
+    }
+  }
+
+  # Which VMs Tofu can actually own, decided by the data rather than by a list
+  # someone has to remember to update.
+  #
+  # The bpg provider expresses disk size as WHOLE GIGABYTES ("The disk size in
+  # gigabytes", type number, rejects 38.5). Five Gen A VMs have disks that are not
+  # a whole number of GiB — 39424M, 17920M, 13824M, 107008M, 91648M, i.e. 38.5,
+  # 17.5, 13.5, 104.5 and 89.5 GiB. They are literally unrepresentable in the
+  # schema. Rounding up would GROW a live production disk on the next apply, and
+  # rounding down is not possible at all, so they are inventory-only: described
+  # here, never managed. Verified against `tofu plan` on 2026-08-01, which failed
+  # with "Attribute must be a whole number, got 38.5" on exactly these five.
+  managed = {
+    for k, v in local.vms : k => v
+    if alltrue([for d in v.disks : floor(d.size) == d.size])
+  }
+
+  # Present in the inventory and the docs, deliberately outside Tofu's ownership.
+  inventory_only = {
+    for k, v in local.vms : k => v
+    if !alltrue([for d in v.disks : floor(d.size) == d.size])
+  }
+
+  # Deliberately unmanaged, and each for a reason:
+  #   327 win   — Windows Server 2025 on OVMF with a TPM and two mounted ISOs.
+  #               Modelling efi_disk/tpm_state to import it risks a rebuild of a
+  #               machine Tofu buys nothing for. Stays hand-managed.
+  #   8001/8002 — legacy templates. 8001 is the drift source (no cloud-init) and
+  #               is kept only as a fallback.
+  #   8003      — the golden template. Built by hand on purpose: a template is
+  #               built once and cloned forever, so describing it in Tofu would
+  #               be ceremony around a one-off. Clones are what Tofu should own.
+  unmanaged_vmids = [327, 8001, 8002, 8003]
+}
+
+resource "proxmox_virtual_environment_vm" "estate" {
+  for_each = local.managed
+
+  node_name   = var.node_name
+  vm_id       = each.value.vm_id
+  name        = each.key
+  description = each.value.description
+  # NOT tagged yet, deliberately. No VM on the node carries a tag, so setting
+  # them here would make adoption a mutation. Tagging is the next commit, and the
+  # point at which the inventory below can read tags instead of this file.
+  tags = []
+
+  # Adopting running machines. Tofu must not decide their power state.
+  # on_boot is false across the managed set — only 327 (Windows, unmanaged) sets
+  # it. Declaring true here would silently change boot behaviour on first apply.
+  started = true
+  on_boot = false
+
+  cpu {
+    cores   = each.value.cores
+    sockets = 2 # uniform across the estate
+    type    = each.value.cpu_type
+    numa    = each.value.generation == "A"
+  }
+
+  memory {
+    dedicated = each.value.memory
+  }
+
+  operating_system {
+    type = "l26"
+  }
+
+  # Gen B uses virtio-scsi-single with iothread; Gen A uses virtio-scsi-pci
+  # without. Recording the difference rather than normalising it — normalising
+  # here would rewrite live disk controllers on the next apply.
+  scsi_hardware = each.value.generation == "B" ? "virtio-scsi-single" : "virtio-scsi-pci"
+
+  dynamic "disk" {
+    for_each = each.value.disks
+    content {
+      interface    = disk.value.interface
+      datastore_id = disk.value.datastore_id
+      size         = disk.value.size
+      ssd          = disk.value.ssd
+      iothread     = each.value.generation == "B"
+    }
+  }
+
+  # network_device is a plain list-of-objects attribute in bpg 0.111, not a nested
+  # block, so every field must be present even when null. Block syntax fails here.
+  network_device = [{
+    bridge      = "vmbr0"
+    model       = "virtio"
+    mac_address = each.value.mac_address
+    # Gen B sets firewall=1 on the NIC; Gen A does not.
+    firewall = each.value.generation == "B"
+    # The provider deprecates `enabled` and suggests removing the block instead,
+    # but this is a required field of a required object — it cannot be omitted.
+    # The warning is unavoidable until the provider changes the schema.
+    enabled      = true
+    disconnected = false
+    mtu          = null
+    queues       = null
+    rate_limit   = null
+    trunks       = null
+    vlan_id      = null # the bridge is not VLAN-aware
+  }]
+
+  # No agent block: the guest agent is absent on every pre-existing VM, and
+  # declaring one here writes config where there is none. Enabling it before a
+  # host is rebuilt from template 8003 would also make the provider block waiting
+  # for an IP that never arrives.
+
+  # Only Gen A has a cloud-init drive. Gen B has none at all, which is the
+  # defect — a Gen B machine cannot be reconfigured without touching it by hand.
+  dynamic "initialization" {
+    for_each = each.value.generation == "A" ? [1] : []
+    content {
+      datastore_id = each.value.disks[0].datastore_id
+      user_account {
+        username = "leif"
+        keys     = [var.ssh_public_key]
+      }
+      dynamic "ip_config" {
+        for_each = each.value.ipv4 == null ? [] : [1]
+        content {
+          ipv4 {
+            address = each.value.ipv4
+            gateway = var.gateway
+          }
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    # These are live machines, several of them production. Destroy must be a
+    # deliberate act with a code change behind it, never a plan side effect.
+    prevent_destroy = true
+
+    ignore_changes = [
+      # cloud-init regenerates these; they are not drift.
+      initialization[0].user_account[0].password,
+      # Set at build time and meaningless to reconcile against a hand-built VM.
+      started,
+    ]
+  }
+}
