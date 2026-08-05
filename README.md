@@ -3,15 +3,18 @@
 OpenTofu description of the VM estate on `pve.justresults.no` (192.0.2.11), a single PVE 9.1.7
 node. Written 2026-08-01 against the estate as it actually is, not as it was assumed to be.
 
-**Status: eight VMs adopted and tagged.** `tofu plan` reports `No changes. Your infrastructure
-matches the configuration.` Two VMs remain inventory-only; see below.
+**Status: nine VMs adopted and tagged.** `tofu plan` reports `No changes. Your infrastructure
+matches the configuration.` One VM remains inventory-only; see below.
 
 ## Why this exists
 
 Not to create VMs — they all exist already. Two reasons:
 
-1. **The inventory.** `tofu output -json ansible_inventory` replaces the hand-maintained
-   `inventory.ini` in `claude-vm-standard`, a file that silently lies the moment reality diverges.
+1. **The inventory.** `tofu output -json ansible_inventory` is a machine-readable estate map, which
+   replaced the hand-maintained `inventory.ini` in `claude-vm-standard` — a file that silently lied
+   the moment reality diverged. That repo has since gone further and derives its inventory straight
+   from Proxmox tags (`ansible/inventory/proxmox_tag.py`), so membership is asked for rather than
+   recorded in either place. The Tofu output remains the map; the tags decide who gets what.
 2. **The record.** The estate has two generations built a year apart, and describing both in one map
    makes the drift visible instead of anecdotal.
 
