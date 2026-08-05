@@ -24,7 +24,7 @@ locals {
       generation  = "A"
       mac_address = "BC:24:11:F9:9E:37"
       ipv4        = null # dhcp
-      claude_vm   = false
+      claude_vm   = true
       disks = [
         { interface = "scsi0", datastore_id = "fast10", size = 39, ssd = true },
         { interface = "scsi1", datastore_id = "tank10", size = 500, ssd = true },
@@ -40,7 +40,7 @@ locals {
       generation  = "A"
       mac_address = "BC:24:11:31:1E:65"
       ipv4        = null
-      claude_vm   = false
+      claude_vm   = true
       # Note sata0, not scsi1 — the only VM in the estate with a SATA disk.
       disks = [
         { interface = "scsi0", datastore_id = "fast10", size = 18, ssd = true },
@@ -57,7 +57,7 @@ locals {
       generation  = "A"
       mac_address = "BC:24:11:44:A8:36"
       ipv4        = null
-      claude_vm   = false
+      claude_vm   = true
       disks = [
         { interface = "scsi0", datastore_id = "fast10", size = 14, ssd = true },
         { interface = "scsi1", datastore_id = "tank10", size = 50, ssd = false },
@@ -73,7 +73,10 @@ locals {
       generation  = "B"
       mac_address = "BC:24:11:5D:0E:CB"
       ipv4        = null
-      claude_vm   = false # deliberately out; see ansible/inventory.ini
+      # Was false, on a reason that no longer exists: it pointed at
+      # ansible/inventory.ini, the hand-maintained file claude-vm-standard deleted
+      # when inventory became tag-derived. Brought into the standard 2026-08-05.
+      claude_vm = true
       disks = [
         { interface = "scsi0", datastore_id = "local-lvm", size = 64, ssd = false },
       ]
@@ -88,7 +91,7 @@ locals {
       generation  = "B"
       mac_address = "BC:24:11:81:94:47"
       ipv4        = null
-      claude_vm   = false
+      claude_vm   = true
       disks = [
         { interface = "scsi0", datastore_id = "local-lvm", size = 50, ssd = false },
       ]
@@ -133,7 +136,13 @@ locals {
       generation  = "A"
       mac_address = "BC:24:11:9C:93:06"
       ipv4        = "192.0.2.23/24"
-      claude_vm   = false
+      # Held out of the Claude standard on purpose (2026-08-05): 423 is being
+      # repurposed. Its /projects is empty apart from an early TradeFlow, so there
+      # is nothing here to keep in step yet. Note fin is inventory_only anyway —
+      # the 104.5 GiB disk keeps it out of `local.managed`, so Tofu does not write
+      # its tags and this flag only takes effect if a rebuild lands it on a
+      # whole-GiB disk. Decide the tag when the repurpose is done.
+      claude_vm = false
       disks = [
         { interface = "scsi0", datastore_id = "fast10", size = 104.5, ssd = true },
         { interface = "scsi1", datastore_id = "tank10", size = 500, ssd = false },
