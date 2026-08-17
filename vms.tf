@@ -295,8 +295,27 @@ resource "proxmox_virtual_environment_vm" "estate" {
     numa    = try(each.value.numa, each.value.generation == "A")
   }
 
+  # `floating` maps to PVE's `balloon`. 0 disables ballooning, the estate default
+  # from 2026-08-17: guest memory is pinned so the committed figure is a fact
+  # rather than something that floats under load.
+  #
+  # ⚠ THIS IS A RECORD, NOT ENFORCEMENT. Adding it produced `No changes` against
+  # six live VMs that had ballooning ON — provider 0.66 does not reconcile balloon
+  # for an existing VM, so `tofu plan` will never report balloon drift and never
+  # correct it. The live setting was made with `qm set --balloon 0`. Whether this
+  # takes effect on a rebuild is UNVERIFIED; it has only been observed NOT to
+  # apply to existing machines.
+  #
+  # Nothing was lost by turning it off. ARC is hard-capped at 16 GiB
+  # (`zfs_arc_max`, explicitly set — the default on 314 GiB would be ~157), so
+  # memory a balloon reclaims cannot reach ZFS anyway: ARC will not grow into it.
+  # The estate was paying ballooning's non-determinism for no ZFS benefit.
+  #
+  # 264 GiB committed + 16 GiB ARC = 280 of 314. A VM that genuinely wants to
+  # float sets `balloon_mb` to its floor, and says here why.
   memory {
     dedicated = each.value.memory
+    floating  = try(each.value.balloon_mb, 0)
   }
 
   operating_system {
