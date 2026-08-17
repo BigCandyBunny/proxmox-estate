@@ -18,7 +18,11 @@ locals {
     vbtpro = {
       vm_id       = 222
       description = "prod-app-vbt201"
-      cores       = 2
+      # 10 cores on 1 socket, not the estate's 2/2 — grown by hand for the
+      # trade-flow quant workload. Recorded 2026-08-17 after a plan proposed
+      # cutting it back to 2; the machine is right and this file was stale.
+      cores       = 10
+      sockets     = 1
       memory      = 32768
       cpu_type    = "host"
       generation  = "A"
@@ -48,21 +52,12 @@ locals {
       ]
     }
 
-    nfs = {
-      vm_id       = 226
-      description = "prod-nfs-ubuntu205"
-      cores       = 2
-      memory      = 16384
-      cpu_type    = "host"
-      generation  = "A"
-      mac_address = "BC:24:11:44:A8:36"
-      ipv4        = null
-      claude_vm   = true
-      disks = [
-        { interface = "scsi0", datastore_id = "fast10", size = 14, ssd = true },
-        { interface = "scsi1", datastore_id = "tank10", size = 50, ssd = false },
-      ]
-    }
+    # `nfs` 226 decommissioned 2026-08-17. It served /nfs/ib-data, which no host
+    # mounted any more, and held ib_trading_data — 4.9M 5-min bars, 2022-07-13 to
+    # 2025-11-26, collection dead since 2025-11-27. Dumped to
+    # /mnt/data/archive/ib_trading_data_20260817.dump on .22 and restored there as
+    # `ib_trading_data_archive` before the destroy. See
+    # docs/plans/decommission-vm-226-plan.md.
 
     prod = {
       vm_id       = 229
@@ -295,7 +290,7 @@ resource "proxmox_virtual_environment_vm" "estate" {
 
   cpu {
     cores   = each.value.cores
-    sockets = 2 # uniform across the estate
+    sockets = try(each.value.sockets, 2) # 2 estate-wide; vbtpro runs 1
     type    = each.value.cpu_type
     numa    = try(each.value.numa, each.value.generation == "A")
   }
@@ -413,6 +408,11 @@ resource "proxmox_virtual_environment_vm" "estate" {
   lifecycle {
     # These are live machines, several of them production. Destroy must be a
     # deliberate act with a code change behind it, never a plan side effect.
+    #
+    # Lifted once, 2026-08-17, to destroy `nfs` 226 and restored in the same
+    # session — it is resource-wide, not per-instance, so retiring one VM has no
+    # other route. Any future retirement repeats that: lift, apply, restore, and
+    # re-plan to 0/0/0 before committing.
     prevent_destroy = true
 
     ignore_changes = [
