@@ -3,8 +3,8 @@
 OpenTofu description of the VM estate on `pve.justresults.no` (192.0.2.11), a single PVE 9.1.7
 node. Written 2026-08-01 against the estate as it actually is, not as it was assumed to be.
 
-**Status: nine VMs adopted and tagged.** `tofu plan` reports `No changes. Your infrastructure
-matches the configuration.` One VM remains inventory-only; see below.
+**Status: nine VMs adopted and tagged, and nothing is inventory-only.** `tofu plan` reports
+`No changes. Your infrastructure matches the configuration.`
 
 ## Why this exists
 
@@ -94,10 +94,10 @@ managed = { for k, v in local.vms : k => v
             if alltrue([for d in v.disks : floor(d.size) == d.size]) }
 ```
 
-**Managed (9)** — `vbtpro` 222, `jesse` 224, `nfs` 226, `prod` 229, `n8n` 230, `web` 420,
-`aiec` 421, `ai` 425, `dvlp` 428.
+**Managed (9)** — `vbtpro` 222, `jesse` 224, `ai` 225, `prod` 229, `n8n` 230, `web` 420,
+`aiec` 421, `fin` 423, `dvlp` 428.
 
-**Inventory-only (1)** — `fin` 423 (104.5 GiB).
+**Inventory-only (0)** — `fin` 423 was the last, and it left the category by being rebuilt.
 
 The bpg provider types `disk.size` as *"The disk size in gigabytes"* and rejects a fraction outright
 (`Attribute must be a whole number, got 38.5`, confirmed by plan on 2026-08-01). Five Gen A VMs had
@@ -108,9 +108,9 @@ fractional disks. Three were stopped, so their disks were grown to the next whol
 only on powered-off VMs — except `ai`, whose disk was grown online (89.5 → 90 GiB) and then
 converged on the 8003 shape during a planned window.
 
-`fin` 423 is the last one left at 104.5 GiB. It stays inventory-only until it is stopped or rebuilt
-from template 8003. It still appears in the Ansible inventory, which reads `local.vms` rather than
-the resources, so it is not lost.
+`fin` 423 was the last one left at 104.5 GiB. It was rebuilt from template 8003 on 2026-08-22 onto a
+whole 32 GiB disk, so the computed filter adopted it with no code change — which is what that filter
+was for. It is Gen C: the 8003 era, which restores cloud-init on the Gen B hardware shape.
 
 **Out of scope entirely** — `327 win` (Windows Server 2025 on OVMF with a TPM; modelling
 `efi_disk`/`tpm_state` to import it risks rebuilding a machine Tofu buys nothing for), and templates
@@ -149,7 +149,8 @@ required. The warning is unavoidable until the provider changes its schema.
 
 ## Next
 
-1. **Adopt `fin` 423** next time it is stopped for maintenance: grow its disk 104.5 → 105 GiB and it
-   joins `managed` by itself. It is the last Gen A machine outside Tofu.
+1. **Watch the memory ceiling.** Sizing `fin` to 32 GiB took the node to 280 GiB committed against
+   314 GiB of RAM, with ARC capped at 32 GiB on top. Committed is not used, so it holds — but the
+   next 32 GiB guest does not fit, and `fin` still runs 2 cores.
 2. **Back up the state file.** It is local and gitignored. From here `tofu apply` can modify real
    VMs, and `prevent_destroy` is the only thing between a bad edit and a deleted machine.

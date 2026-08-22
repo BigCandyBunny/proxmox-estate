@@ -10,9 +10,11 @@
 # class (prod-, dvlp-, temp-).
 
 locals {
-  # Two generations, built a year apart, and the difference is the whole reason
-  # this file exists. Gen A (Nov 2024, qemu 9.0.2) has cloud-init and cpu "host";
-  # Gen B (Nov 2025, qemu 10.0.2) has neither cloud-init nor sshkeys. Modelling
+  # Three generations, and the difference is the whole reason this file exists.
+  # Gen A (Nov 2024, qemu 9.0.2) has cloud-init and cpu "host"; Gen B (Nov 2025,
+  # qemu 10.0.2) has neither cloud-init nor sshkeys; Gen C is a clone of golden
+  # template 8003, which restores cloud-init on the Gen B hardware shape. B is
+  # the odd one out, not A — every default below is keyed accordingly. Modelling
   # them in one map is what makes the drift visible instead of anecdotal.
   vms = {
     vbtpro = {
@@ -122,25 +124,36 @@ locals {
       ]
     }
 
+    # Rebuilt from template 8003 on 2026-08-22. The Gen A machine that held this
+    # VMID is gone — 16 GiB RAM, 104.5 GiB on fast10 and a 500 GiB tank10 disk,
+    # none of which exist on the node any more. With it went the fractional disk
+    # that kept 423 inventory-only: 32 GiB is whole, so the computed `managed`
+    # filter adopts it with no code change, exactly as the README predicted.
     fin = {
       vm_id       = 423
       description = "dvlp-app-py401"
       cores       = 2
-      memory      = 16384
-      cpu_type    = "host"
-      generation  = "A"
-      mac_address = "BC:24:11:9C:93:06"
+      memory      = 32768 # sized 2026-08-22, up from template 8003's 4096 default
+      cpu_type    = "x86-64-v2-AES"
+      # Generation C is the 8003 era, and it is not B. B (Nov 2025) is defined by
+      # having no cloud-init at all; this machine has one. `generation` records
+      # when a machine was BUILT — 2026-08-22 here — which is why `ai` keeps "A"
+      # after converging on the 8003 shape and this one cannot borrow "B".
+      generation  = "C"
+      mac_address = "BC:24:11:A0:A0:4B"
       ipv4        = "192.0.2.23/24"
-      # Held out of the Claude standard on purpose (2026-08-05): 423 is being
-      # repurposed. Its /projects is empty apart from an early TradeFlow, so there
-      # is nothing here to keep in step yet. Note fin is inventory_only anyway —
-      # the 104.5 GiB disk keeps it out of `local.managed`, so Tofu does not write
-      # its tags and this flag only takes effect if a rebuild lands it on a
-      # whole-GiB disk. Decide the tag when the repurpose is done.
-      claude_vm = false
+      # Into the Claude standard now the repurpose has landed (2026-08-22),
+      # replacing the hold-out this entry carried while 423 was Gen A.
+      claude_vm = true
+      agent     = true
+      # 8003 seeds the builder's root@pve key beside leif's, so every clone of it
+      # carries two. Recorded rather than stripped: dropping it here would be
+      # undone by the next rebuild, and the config would stop matching the guest.
+      ssh_keys = [var.pve_root_public_key, var.ssh_public_key]
+      # A nameserver but no search domain — 8003 sets none.
+      dns = { domain = null, servers = ["192.0.2.1"] }
       disks = [
-        { interface = "scsi0", datastore_id = "fast10", size = 104.5, ssd = true },
-        { interface = "scsi1", datastore_id = "tank10", size = 500, ssd = false },
+        { interface = "scsi0", datastore_id = "local-lvm", size = 32, ssd = false },
       ]
     }
 
@@ -306,13 +319,20 @@ resource "proxmox_virtual_environment_vm" "estate" {
   # takes effect on a rebuild is UNVERIFIED; it has only been observed NOT to
   # apply to existing machines.
   #
-  # Nothing was lost by turning it off. ARC is hard-capped at 16 GiB
-  # (`zfs_arc_max`, explicitly set — the default on 314 GiB would be ~157), so
+  # Nothing was lost by turning it off. ARC is hard-capped by `zfs_arc_max`, so
   # memory a balloon reclaims cannot reach ZFS anyway: ARC will not grow into it.
   # The estate was paying ballooning's non-determinism for no ZFS benefit.
   #
-  # 264 GiB committed + 16 GiB ARC = 280 of 314. A VM that genuinely wants to
-  # float sets `balloon_mb` to its floor, and says here why.
+  # The cap is 32 GiB, not the 16 recorded here until 2026-08-22 — measured as
+  # `c_max = 34359738368` in /proc/spl/kstat/zfs/arcstats, which is also what
+  # /sys/module/zfs/parameters/zfs_arc_max reads. The old figure understated the
+  # estate's real commitment by 16 GiB and was never measured.
+  #
+  # After sizing `fin` to 32 GiB: 280 GiB committed + 32 GiB ARC = 312 of 314.
+  # That is the whole node on paper. It holds because committed is not used —
+  # 55 GiB was actually in use at the time — but there is no room for another
+  # 32 GiB guest, so the next one needs a decision, not a default. A VM that
+  # genuinely wants to float sets `balloon_mb` to its floor, and says here why.
   memory {
     dedicated = each.value.memory
     floating  = try(each.value.balloon_mb, 0)
@@ -322,11 +342,11 @@ resource "proxmox_virtual_environment_vm" "estate" {
     type = "l26"
   }
 
-  # Gen B uses virtio-scsi-single with iothread; Gen A uses virtio-scsi-pci
-  # without. Recorded, not normalised — normalising here would rewrite live disk
+  # Gen A uses virtio-scsi-pci without iothread; B and C use virtio-scsi-single
+  # with it. Recorded, not normalised — normalising here would rewrite live disk
   # controllers on the next apply. A VM converged to the 8003 shape overrides the
   # generation default explicitly (see `ai`).
-  scsi_hardware = try(each.value.scsi_hw, each.value.generation == "B" ? "virtio-scsi-single" : "virtio-scsi-pci")
+  scsi_hardware = try(each.value.scsi_hw, each.value.generation == "A" ? "virtio-scsi-pci" : "virtio-scsi-single")
 
   dynamic "disk" {
     for_each = each.value.disks
@@ -335,7 +355,7 @@ resource "proxmox_virtual_environment_vm" "estate" {
       datastore_id = disk.value.datastore_id
       size         = disk.value.size
       ssd          = disk.value.ssd
-      iothread     = try(each.value.iothread, each.value.generation == "B")
+      iothread     = try(each.value.iothread, each.value.generation != "A")
     }
   }
 
@@ -345,8 +365,8 @@ resource "proxmox_virtual_environment_vm" "estate" {
     bridge      = "vmbr0"
     model       = "virtio"
     mac_address = each.value.mac_address
-    # Gen B sets firewall=1 on the NIC; Gen A does not.
-    firewall = try(each.value.firewall, each.value.generation == "B")
+    # Gen A does not set firewall=1 on the NIC; B and C do.
+    firewall = try(each.value.firewall, each.value.generation != "A")
     # The provider deprecates `enabled` and suggests removing the block instead,
     # but this is a required field of a required object — it cannot be omitted.
     # The warning is unavoidable until the provider changes the schema.
@@ -362,7 +382,7 @@ resource "proxmox_virtual_environment_vm" "estate" {
   # The guest agent is absent on every VM that has not been converged to the
   # 8003 shape, so no block is emitted for them: declaring one writes config
   # where there is none, and enabling it would make the provider block waiting
-  # for an IP that never arrives. `ai` has it installed and answering.
+  # for an IP that never arrives. `ai` and `fin` have it installed and answering.
   dynamic "agent" {
     for_each = try(each.value.agent, false) ? [1] : []
     content {
@@ -381,15 +401,15 @@ resource "proxmox_virtual_environment_vm" "estate" {
     }
   }
 
-  # Only Gen A has a cloud-init drive. Gen B has none at all, which is the
+  # Gen A and Gen C have a cloud-init drive; Gen B has none at all, which is the
   # defect — a Gen B machine cannot be reconfigured without touching it by hand.
   dynamic "initialization" {
-    for_each = each.value.generation == "A" ? [1] : []
+    for_each = each.value.generation != "B" ? [1] : []
     content {
       datastore_id = each.value.disks[0].datastore_id
       user_account {
         username = "leif"
-        keys     = [var.ssh_public_key]
+        keys     = try(each.value.ssh_keys, [var.ssh_public_key])
       }
       # Only `ai` and `fin` set a search domain and nameserver. Omitting the
       # block where one exists proposes deleting the guest's DNS config.
@@ -413,12 +433,12 @@ resource "proxmox_virtual_environment_vm" "estate" {
     }
   }
 
-  # Gen A boots with a serial console (`serial0: socket`, `vga: serial0`), which
-  # is how these machines are reachable when networking misbehaves. Not declaring
-  # it makes the provider propose removing it — losing the out-of-band console on
-  # exactly the machines most likely to need one.
+  # Gen A and Gen C boot with a serial console (`serial0: socket`, `vga: serial0`),
+  # which is how these machines are reachable when networking misbehaves. Not
+  # declaring it makes the provider propose removing it — losing the out-of-band
+  # console on exactly the machines most likely to need one.
   dynamic "serial_device" {
-    for_each = each.value.generation == "A" ? [1] : []
+    for_each = each.value.generation != "B" ? [1] : []
     content {
       device = "socket"
     }
