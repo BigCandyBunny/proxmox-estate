@@ -329,6 +329,26 @@ def spec_to_hcl(name: str, spec: dict) -> str:
 # --------------------------------------------------------------------------
 
 
+def guest_ipv4(agent_json: str) -> str | None:
+    """The address the guest actually holds, per its own agent.
+
+    Loopback is skipped: it is first in the agent's list, and a machine that
+    only has 127.0.0.1 has no address at all.
+
+    Author: Leif Naess
+    """
+    try:
+        interfaces = json.loads(agent_json)
+    except json.JSONDecodeError:
+        return None
+    for iface in interfaces:
+        for entry in iface.get("ip-addresses") or []:
+            address = entry.get("ip-address", "")
+            if entry.get("ip-address-type") == "ipv4" and address != "127.0.0.1":
+                return address
+    return None
+
+
 def address_check_scope(opnsense_checked: bool) -> str:
     """Say what the address checks did NOT cover, or nothing if they covered it.
 
@@ -623,6 +643,20 @@ def diff_spec(built: dict, spec: dict) -> list[str]:
             "no ipconfig0 on the machine — it has no address and cloud-init "
             "will never give it one"
         )
+
+    # DHCP is the estate default, which makes this the check that matters:
+    # `outputs.tf` computes ansible_host from the VMID whatever the record
+    # says, so a guest that leased some other address is reachable AND wrong,
+    # and Ansible would keep talking to an address nobody answers.
+    actual = built.get("guest_ipv4")
+    if actual:
+        expected = convention_address(spec["vm_id"])
+        if actual != expected:
+            problems.append(
+                f"the guest holds {actual}, but the convention and the Ansible "
+                f"inventory both say {expected}. Add a static mapping in "
+                f"OPNsense for {spec.get('mac_address')} -> {expected}."
+            )
 
     built_disks = {d["interface"]: d for d in built.get("disks", [])}
     for disk in spec["disks"]:
@@ -966,11 +1000,14 @@ def cmd_create(args: argparse.Namespace) -> int:
     print(f"── qm start {vm_id}")
     _ssh(f"qm start {vm_id}")
 
-    if address:
-        rotate_known_hosts(address.split("/")[0], f"{args.name}.jrc")
-    wait_for(vm_id, address)
+    # Even a DHCP guest is expected at its convention address, so that is what
+    # is waited for and what the known_hosts entry is rotated for.
+    expected = address.split("/")[0] if address else convention_address(vm_id)
+    rotate_known_hosts(expected, f"{args.name}.jrc")
+    wait_for(vm_id, expected)
 
     built = qm_config_to_spec(_ssh(f"qm config {vm_id}"), vm_id)
+    built["guest_ipv4"] = guest_ipv4(_ssh(f"qm agent {vm_id} network-get-interfaces"))
     mismatches = diff_spec(built, spec)
     if mismatches:
         print("\nBUILT, BUT IT DOES NOT MATCH THE RECORD:")

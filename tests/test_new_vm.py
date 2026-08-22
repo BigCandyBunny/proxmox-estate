@@ -23,6 +23,7 @@ from new_vm import (
     address_check_scope,
     claimed_addresses,
     diff_spec,
+    guest_ipv4,
     headroom_refusal,
     interpret_address_probe,
     plan_commands,
@@ -394,6 +395,53 @@ class TestInterpretAddressProbe:
     def test_refuses_output_it_does_not_recognise(self) -> None:
         with pytest.raises(SystemExit):
             interpret_address_probe("ssh: connect to host ... timed out")
+
+
+AGENT_INTERFACES = """[
+  {"hardware-address": "00:00:00:00:00:00", "name": "lo",
+   "ip-addresses": [
+     {"ip-address": "127.0.0.1", "ip-address-type": "ipv4", "prefix": 8},
+     {"ip-address": "::1", "ip-address-type": "ipv6", "prefix": 128}]},
+  {"hardware-address": "bc:24:11:a0:a0:4b", "name": "eth0",
+   "ip-addresses": [
+     {"ip-address": "192.0.2.23", "ip-address-type": "ipv4", "prefix": 24},
+     {"ip-address": "fd64:bb59:ff1:4d87:be24:11ff:fea0:a04b",
+      "ip-address-type": "ipv6", "prefix": 64}]}
+]"""
+
+
+class TestGuestIpv4:
+    """What address the machine actually got, as opposed to asked for."""
+
+    def test_reads_the_address_off_the_guest_agent(self) -> None:
+        assert guest_ipv4(AGENT_INTERFACES) == "192.0.2.23"
+
+    def test_ignores_loopback(self) -> None:
+        # 127.0.0.1 comes first in the agent's list, and taking the first ipv4
+        # would report every machine as up on loopback.
+        assert guest_ipv4(AGENT_INTERFACES) != "127.0.0.1"
+
+    def test_returns_none_when_the_guest_has_no_address(self) -> None:
+        empty = '[{"hardware-address": "00:00:00:00:00:00", "name": "lo",'
+        empty += ' "ip-addresses": []}]'
+        assert guest_ipv4(empty) is None
+
+    def test_a_dhcp_guest_off_its_convention_address_is_a_mismatch(self) -> None:
+        # DHCP is the estate default, but outputs.tf computes ansible_host from
+        # the VMID regardless. A guest that leased .77 is reachable and wrong:
+        # Ansible would go on talking to .26 and never say otherwise.
+        problems = diff_spec(
+            {**fin_spec(), "ip_config_present": True, "guest_ipv4": "192.0.2.77"},
+            fin_spec(),
+        )
+        assert any("192.0.2.77" in p and "192.0.2.23" in p for p in problems)
+
+    def test_the_convention_address_is_no_mismatch(self) -> None:
+        problems = diff_spec(
+            {**fin_spec(), "ip_config_present": True, "guest_ipv4": "192.0.2.23"},
+            fin_spec(),
+        )
+        assert problems == []
 
 
 class TestAddressCheckScope:

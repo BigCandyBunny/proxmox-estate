@@ -13,3 +13,7 @@ crash.log
 # .terraform.lock.hcl is deliberately NOT ignored — pinning the provider hash is
 # the point of it.
 .DS_Store
+
+# Test and script bytecode.
+__pycache__/
+*.pyc

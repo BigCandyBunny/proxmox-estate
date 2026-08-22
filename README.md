@@ -84,6 +84,14 @@ must be free across *every* hundred-block — 229 and 429 both want `.29`. `crea
 and pings the address, but **OPNsense is the authority** on the LAN and there is no read-only API
 credential here, so it prints that the DHCP pool went unchecked rather than implying otherwise.
 
+**Prefer `ipv4 = null`.** Seven of nine entries are DHCP already, and a static address written into
+cloud-init is a claim staked without asking the router. But DHCP moves the risk rather than removing
+it: `outputs.tf` computes `ansible_host` as `192.0.2.<vmid % 100>` whatever the record says, so a
+guest that leases anything else is reachable *and* wrong — Ansible keeps addressing a host nobody
+answers on. The address therefore has to be reserved in OPNsense against the VM's MAC, and `create`
+reads the guest agent after boot to prove the machine actually landed on its convention address.
+That check is the reason DHCP is safe here rather than merely easier.
+
 ## Setup
 
 ```
