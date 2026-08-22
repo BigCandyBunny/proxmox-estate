@@ -57,6 +57,33 @@ ssh root@192.0.2.11 'zcat /mnt/pve/proxmox_backup/tofu-state/<snapshot>' > terra
 tofu plan     # must report no changes
 ```
 
+## Building a new VM
+
+The record comes first. Declare the VM in `local.vms`, then build what it describes:
+
+```
+./scripts/new_vm.py create <name> --dry-run   # every qm command, run nothing
+./scripts/new_vm.py create <name>             # clone 8003, converge, start, prove
+./scripts/apply.sh                            # import + write the tags
+```
+
+`create` ends by re-reading the machine and diffing it against the record, and exits 3 if they
+disagree. That is the point: the old flow built first and transcribed afterwards, so a mismatch
+surfaced later as a plan diff nobody expected.
+
+`./scripts/new_vm.py describe <vmid>` goes the other way — it prints the `local.vms` entry for a
+machine that already exists, which is how a hand-built VM gets adopted without transcription.
+
+It refuses to build on: a VMID already in use (`--rebuild` overrides, and takes a vzdump first), a
+fractional disk, a disk that would shrink, a description with no class prefix, a generation that
+does not match the template, an address another entry already claims, an address that answers on
+the LAN, or a VM the node has no memory for (`--allow-overcommit` overrides).
+
+**Choosing a VMID is choosing an address.** The last two digits are the last octet, so the suffix
+must be free across *every* hundred-block — 229 and 429 both want `.29`. `create` checks the record
+and pings the address, but **OPNsense is the authority** on the LAN and there is no read-only API
+credential here, so it prints that the DHCP pool went unchecked rather than implying otherwise.
+
 ## Setup
 
 ```

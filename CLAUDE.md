@@ -29,7 +29,8 @@ that wants to *create* something is the loudest possible signal that state was l
 vms.tf  imports.tf  variables.tf  outputs.tf  providers.tf  versions.tf
 scripts/apply.sh          # wraps tofu apply, then backs up state
 scripts/backup_state.py   # copies terraform.tfstate to TrueNAS (stdlib only)
-tests/test_backup_state.py
+scripts/new_vm.py         # builds a VM from its local.vms entry, then proves it
+tests/test_backup_state.py  tests/test_new_vm.py
 ```
 
 ```bash
@@ -37,6 +38,8 @@ tofu plan                          # must say "No changes."
 ./scripts/apply.sh                 # apply + state backup in one step
 ./scripts/backup_state.py          # after a manual apply
 ./scripts/backup_state.py --list   # show existing backups
+./scripts/new_vm.py describe 423   # a live VM as a local.vms entry
+./scripts/new_vm.py create fin --dry-run   # build what the record describes
 python3 -m pytest tests/ -v        # see the deviation in §3
 ```
 

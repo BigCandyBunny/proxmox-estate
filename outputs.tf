@@ -42,3 +42,17 @@ output "unmanaged" {
   description = "VMIDs on the node that this configuration deliberately does not own."
   value       = local.unmanaged_vmids
 }
+
+# The record, machine-readable, so a script can build what it describes.
+#
+# `scripts/new_vm.py create <name>` reads intent from here rather than parsing
+# HCL, which keeps exactly one place a VM is described — and it is the place
+# `tofu plan` already checks. A spec that lived anywhere else could disagree
+# with the resource silently, which is the failure inventory.ini had.
+#
+# Unlike `estate`, this is the whole map: the builder needs the disks, the MAC
+# and the dns block, not a summary.
+output "vm_specs" {
+  description = "local.vms verbatim, for scripts/new_vm.py."
+  value       = local.vms
+}
