@@ -8,17 +8,26 @@ node. Written 2026-08-01 against the estate as it actually is, not as it was ass
 
 ## Why this exists
 
-Not to create VMs — they all exist already. Two reasons:
+Originally not to create VMs — they all existed already — and that is still true of **Tofu**, which
+adopts rather than builds. Since 2026-08-22 the repo does build them, but from the record and not in
+HCL: `scripts/new_vm.py` clones template 8003 into the shape a `local.vms` entry declares. Putting
+that in the resource was tried and rejected on evidence — a `clone` block on the shared resource
+plans a destroy/replace of all nine adopted VMs, and `prevent_destroy` errors the plan out.
+
+Three reasons, then:
 
 1. **The inventory.** `tofu output -json ansible_inventory` is a machine-readable estate map, which
    replaced the hand-maintained `inventory.ini` in `claude-vm-standard` — a file that silently lied
    the moment reality diverged. That repo has since gone further and derives its inventory straight
    from Proxmox tags (`ansible/inventory/proxmox_tag.py`), so membership is asked for rather than
    recorded in either place. The Tofu output remains the map; the tags decide who gets what.
-2. **The record.** The estate has two generations built a year apart, and describing both in one map
-   makes the drift visible instead of anecdotal.
+2. **The record.** The estate has three generations — Nov 2024, Nov 2025 and clones of template
+   8003 — and describing them in one map makes the drift visible instead of anecdotal.
+3. **The source for a build.** `new_vm.py` reads `local.vms`, so declaring a VM and building it are
+   the same act, in that order. Before this, a machine was built by hand and its shape transcribed
+   into the record afterwards — which is a chase, and it lost every race it ran.
 
-At eleven VMs, Tofu's honest value is documentation and repeatability, not speed. It pays back the
+At ten VMs, Tofu's honest value is documentation and repeatability, not speed. It pays back the
 first time a box is rebuilt from scratch.
 
 ## State backup
@@ -79,10 +88,32 @@ fractional disk, a disk that would shrink, a description with no class prefix, a
 does not match the template, an address another entry already claims, an address that answers on
 the LAN, or a VM the node has no memory for (`--allow-overcommit` overrides).
 
-**Choosing a VMID is choosing an address.** The last two digits are the last octet, so the suffix
-must be free across *every* hundred-block — 229 and 429 both want `.29`. `create` checks the record
-and pings the address, but **OPNsense is the authority** on the LAN and there is no read-only API
-credential here, so it prints that the DHCP pool went unchecked rather than implying otherwise.
+### Choosing a VMID, which is choosing an address
+
+Three authorities decide whether a VMID is free, and only two of them are reachable from the control
+node:
+
+| Authority | Answers | Reachable |
+| --- | --- | --- |
+| `qm list` on the node | which VMIDs exist | yes |
+| `local.vms` | which addresses the record hands out, via `vmid % 100` | yes |
+| **OPNsense** (192.0.2.1) | the DHCP pool, static mappings, reservations | **no** — no read-only API credential |
+
+Occupied suffixes as of 2026-08-22:
+
+```
+222->.22  224->.24  225->.25  229->.29  230->.30  327->.27
+420->.20  421->.21  423->.23  428->.28  8003->.03
+```
+
+A free VMID is **not** a free address. `429` was unused and `.29` is `prod` 229's — building it put
+a second machine on a production host's address for two minutes, visible in the control node's ARP
+table, which is what both address guards were written from. In the 4xx block only **426** has a free
+suffix, `.26` having been released by the 226 decommission.
+
+Silence is not evidence either: `.26` and `.12` do not answer, and neither fact says whether they sit
+inside the DHCP pool. Only OPNsense knows, and until it has a read-only API key here, `new_vm.py`
+prints that the pool went unchecked rather than letting a clean ping read as proof.
 
 **Prefer `ipv4 = null`.** Seven of nine entries are DHCP already, and a static address written into
 cloud-init is a claim staked without asking the router. But DHCP moves the risk rather than removing
@@ -187,5 +218,8 @@ required. The warning is unavoidable until the provider changes its schema.
 1. **Watch the memory ceiling.** Sizing `fin` to 32 GiB took the node to 280 GiB committed against
    314 GiB of RAM, with ARC capped at 32 GiB on top. Committed is not used, so it holds — but the
    next 32 GiB guest does not fit, and `fin` still runs 2 cores.
-2. **Back up the state file.** It is local and gitignored. From here `tofu apply` can modify real
+2. **Give OPNsense a read-only API key**, and teach `new_vm.py` to ask it. It is the only authority
+   on the DHCP pool and the static mappings, and it is the one check the builder cannot make — so
+   the last word on "is this address free" is still a human opening the OPNsense UI.
+3. **Back up the state file.** It is local and gitignored. From here `tofu apply` can modify real
    VMs, and `prevent_destroy` is the only thing between a bad edit and a deleted machine.
