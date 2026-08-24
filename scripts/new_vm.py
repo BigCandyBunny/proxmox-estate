@@ -1019,13 +1019,118 @@ def cmd_create(args: argparse.Namespace) -> int:
         )
         return 3
 
-    print(f"\n{args.name} ({vm_id}) matches its record. Next:")
+    print(f"\n{args.name} ({vm_id}) matches its record.")
+
+    # Tofu's half stays a printed next step on purpose: `apply.sh` writes state,
+    # and state is this repo's whole risk (CLAUDE.md §3). Ansible's half does
+    # not -- it is idempotent, and leaving it to a human is what left 423 in
+    # claude_vms with none of the standard on it.
+    if spec.get("claude_vm") and not args.no_converge:
+        code = run_converge(vm_id, ANSIBLE_DIR)
+        if code != 0:
+            return code
+        print(f"\n{args.name} ({vm_id}) carries the standard and verifies clean.")
+    elif spec.get("claude_vm"):
+        print("\nNOT converged, as asked. Run:")
+        print(f"  cd {ANSIBLE_DIR}")
+        for cmd in converge_commands(vm_id):
+            print(f"  {' '.join(cmd)}")
+
+    print("\nNext:")
     print("  ./scripts/apply.sh                      # import + write the tags")
-    if spec.get("claude_vm"):
-        print("  cd ../claude-vm-standard/ansible")
-        print(f"  ansible-playbook provision-shell.yml       --limit vm-{vm_id}")
-        print(f"  ansible-playbook deploy-claude-standard.yml --limit vm-{vm_id}")
-        print(f"  ansible-playbook verify.yml                 --limit vm-{vm_id}")
+    return 0
+
+
+#: Where the Ansible that owns runtime state lives, relative to this repo. Tofu
+#: owns existence and shape; that split is deliberate (CLAUDE.md §1), and this
+#: is the one place the two meet.
+ANSIBLE_DIR = Path(__file__).resolve().parents[2] / "claude-vm-standard" / "ansible"
+
+#: In order, and the order is the argument. provision-shell puts the shell
+#: standard on the host, deploy puts the Claude standard on it, verify proves
+#: both. A verify run before the deploy would pass on the state the deploy is
+#: about to replace.
+CONVERGE_PLAYBOOKS = (
+    "provision-shell.yml",
+    "deploy-claude-standard.yml",
+    "verify.yml",
+)
+
+
+def converge_commands(vm_id: int) -> list[list[str]]:
+    """The playbooks that make a fresh clone a member of the fleet.
+
+    Args:
+        vm_id: The VMID just built; `--limit` is derived from it.
+
+    Returns:
+        One argv list per playbook, in the order they must run.
+
+    Author: Leif Naess
+    """
+    return [
+        ["ansible-playbook", playbook, "--limit", f"vm-{vm_id}"]
+        for playbook in CONVERGE_PLAYBOOKS
+    ]
+
+
+def _run_playbook(cmd: list[str], cwd: Path) -> int:
+    """Run one playbook, streaming its output. Returns its exit code."""
+    return subprocess.run(cmd, cwd=cwd, check=False).returncode
+
+
+def run_converge(vm_id: int, ansible_dir: Path, runner=_run_playbook) -> int:
+    """Converge a freshly built claude_vm, and stop at the first failure.
+
+    This used to be three lines PRINTED at the end of a build, which made the
+    standard something a human remembered to apply. `fin` (423) was built on
+    2026-08-22 and reached 2026-08-24 with the fleet's guard hooks on it only
+    because a deploy happened to run for other reasons. A machine that is in
+    `claude_vms` and has none of the standard is exactly the silent half-state
+    this repo's rules are written against.
+
+    Stops at the first non-zero: a verify that ran after a failed deploy would
+    report on a host nobody finished building, and its failure would name the
+    wrong cause.
+
+    Args:
+        vm_id: The VMID to limit each play to.
+        ansible_dir: The `claude-vm-standard/ansible` checkout to run from.
+        runner: Seam for the tests; takes (argv, cwd) and returns an exit code.
+
+    Returns:
+        0 when every playbook passed, otherwise the failing playbook's code.
+
+    Raises:
+        SystemExit: The checkout or `ansible-playbook` is missing. Never a skip
+            -- a create that quietly leaves the standard off the host is the
+            absence-reads-as-success shape, and it would look like a clean build.
+
+    Author: Leif Naess
+    """
+    if not ansible_dir.is_dir():
+        raise SystemExit(
+            f"cannot converge {vm_id}: {ansible_dir} is not there.\n"
+            "Clone claude-vm-standard beside this repo, or pass --no-converge "
+            "and run the three playbooks yourself."
+        )
+
+    for cmd in converge_commands(vm_id):
+        print(f"\n── {' '.join(cmd)}")
+        try:
+            code = runner(cmd, ansible_dir)
+        except FileNotFoundError as exc:
+            raise SystemExit(
+                f"cannot converge {vm_id}: ansible-playbook is not on PATH ({exc}).\n"
+                "Install it, or pass --no-converge and run the playbooks yourself."
+            ) from exc
+        if code != 0:
+            print(
+                f"\n{cmd[1]} FAILED (exit {code}) on vm-{vm_id}. "
+                "The remaining playbooks were not run: fix this one and re-run "
+                f"them from {ansible_dir}."
+            )
+            return code
     return 0
 
 
@@ -1072,6 +1177,14 @@ def main(argv: list[str]) -> int:
         help="destroy an existing VM on this VMID first (vzdump taken)",
     )
     create.add_argument("--allow-overcommit", action="store_true")
+    create.add_argument(
+        "--no-converge",
+        action="store_true",
+        help=(
+            "build the VM but do not run the shell/Claude playbooks; "
+            "prints them instead"
+        ),
+    )
     create.set_defaults(func=cmd_create)
 
     describe = sub.add_parser("describe", help="print a live VM's local.vms entry")

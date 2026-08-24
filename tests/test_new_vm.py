@@ -22,12 +22,14 @@ from new_vm import (
     NODE_TOTAL_BYTES_FALLBACK,
     address_check_scope,
     claimed_addresses,
+    converge_commands,
     diff_spec,
     guest_ipv4,
     headroom_refusal,
     interpret_address_probe,
     plan_commands,
     qm_config_to_spec,
+    run_converge,
     spec_to_hcl,
     validate_spec,
 )
@@ -585,3 +587,79 @@ class TestDiffSpec:
         built = dict(spec)
         built["ip_config_present"] = False
         assert any("ipconfig0" in p for p in diff_spec(built, spec))
+
+
+class TestConvergeCommands:
+    """The playbooks a fresh claude_vm needs, in the order the README gives."""
+
+    def test_names_all_three_playbooks_limited_to_the_new_host(self) -> None:
+        cmds = converge_commands(423)
+        assert [c[1] for c in cmds] == [
+            "provision-shell.yml",
+            "deploy-claude-standard.yml",
+            "verify.yml",
+        ]
+        for cmd in cmds:
+            assert cmd[0] == "ansible-playbook"
+            assert cmd[-2:] == ["--limit", "vm-423"]
+
+    def test_verify_runs_last_because_it_is_the_proof(self) -> None:
+        # Deploy then prove. A verify that ran first would pass on the state the
+        # deploy was about to replace.
+        assert converge_commands(420)[-1][1] == "verify.yml"
+
+
+class TestRunConverge:
+    """The runner, driven with a fake subprocess so no fleet is needed."""
+
+    def _dir(self, tmp_path):
+        ansible = tmp_path / "claude-vm-standard" / "ansible"
+        ansible.mkdir(parents=True, exist_ok=True)  # the helper is called twice
+        return ansible
+
+    def test_runs_every_playbook_and_returns_zero(self, tmp_path) -> None:
+        seen = []
+
+        def runner(cmd, cwd):
+            seen.append((cmd, cwd))
+            return 0
+
+        rc = run_converge(423, self._dir(tmp_path), runner=runner)
+        assert rc == 0
+        assert [c[1] for c, _ in seen] == [
+            "provision-shell.yml",
+            "deploy-claude-standard.yml",
+            "verify.yml",
+        ]
+        assert {cwd for _, cwd in seen} == {self._dir(tmp_path)}
+
+    def test_stops_at_the_first_failure_and_reports_it(self, tmp_path) -> None:
+        # The deploy failing must not be followed by a verify that reports the
+        # half-converged host as healthy -- and the exit code must carry it.
+        def runner(cmd, cwd):
+            return 0 if cmd[1] == "provision-shell.yml" else 2
+
+        calls = []
+
+        def counting(cmd, cwd):
+            calls.append(cmd[1])
+            return runner(cmd, cwd)
+
+        rc = run_converge(423, self._dir(tmp_path), runner=counting)
+        assert rc != 0
+        assert calls == ["provision-shell.yml", "deploy-claude-standard.yml"]
+
+    def test_a_missing_ansible_directory_is_fatal(self, tmp_path) -> None:
+        # Never a skip: a create that silently leaves the standard off the host
+        # is the absence-reads-as-success shape this estate keeps meeting.
+        with pytest.raises(SystemExit) as exc:
+            run_converge(423, tmp_path / "not-here", runner=lambda cmd, cwd: 0)
+        assert "not-here" in str(exc.value)
+
+    def test_a_missing_ansible_playbook_binary_is_fatal(self, tmp_path) -> None:
+        def runner(cmd, cwd):
+            raise FileNotFoundError(cmd[0])
+
+        with pytest.raises(SystemExit) as exc:
+            run_converge(423, self._dir(tmp_path), runner=runner)
+        assert "ansible-playbook" in str(exc.value)

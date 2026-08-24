@@ -80,6 +80,19 @@ The record comes first. Declare the VM in `local.vms`, then build what it descri
 disagree. That is the point: the old flow built first and transcribed afterwards, so a mismatch
 surfaced later as a plan diff nobody expected.
 
+**A `claude_vm` is then converged, not just told to be.** Once the machine matches its record,
+`create` runs `provision-shell.yml`, `deploy-claude-standard.yml` and `verify.yml` against it,
+`--limit`ed to the new host, and stops at the first failure — a verify after a failed deploy would
+report on a host nobody finished building. Until 2026-08-24 those three lines were *printed* as a
+suggestion, which is how `fin` (423) was built on 2026-08-22 carrying the `claude_vms` tag and none
+of the standard: no hooks, no Tier 0, nothing the tag promises. Template 8003 bakes the
+prerequisites (`ruff`, `pyright`, `uv`) and deliberately holds no `~/.claude` at all, so a fresh
+clone has the standard only if something puts it there. `--no-converge` restores the old behaviour
+and prints the commands instead.
+
+`./scripts/apply.sh` stays a printed next step, deliberately: it writes Tofu state, and state is
+this repo's whole risk.
+
 `./scripts/new_vm.py describe <vmid>` goes the other way — it prints the `local.vms` entry for a
 machine that already exists, which is how a hand-built VM gets adopted without transcription.
 
