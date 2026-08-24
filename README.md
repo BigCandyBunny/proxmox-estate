@@ -66,6 +66,17 @@ ssh root@192.0.2.11 'zcat /mnt/pve/proxmox_backup/tofu-state/<snapshot>' > terra
 tofu plan     # must report no changes
 ```
 
+## The gate
+
+```
+make check      # ruff, pyright, pytest, tofu fmt -check, tofu validate
+make fix        # apply the formatting the gate only checks for
+```
+
+CI runs that command and the `guard.py ci` pre-push hook runs it, so what fails on a runner is what
+fails on the laptop. `tofu plan` is not in it: a runner has no PVE token and no route to the node,
+and a plan that cannot reach the node is red for a reason that says nothing about the change.
+
 ## Building a new VM
 
 The record comes first. Declare the VM in `local.vms`, then build what it describes:

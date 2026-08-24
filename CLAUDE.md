@@ -31,6 +31,8 @@ scripts/apply.sh          # wraps tofu apply, then backs up state
 scripts/backup_state.py   # copies terraform.tfstate to TrueNAS (stdlib only)
 scripts/new_vm.py         # builds a VM from its local.vms entry, then proves it
 tests/test_backup_state.py  tests/test_new_vm.py
+Makefile                  # `check` is the gate; ci.yml and the pre-push hook both run it
+.github/workflows/ci.yml  .claude/guard.toml  pyrightconfig.json
 ```
 
 ```bash
@@ -41,7 +43,25 @@ tofu plan                          # must say "No changes."
 ./scripts/new_vm.py describe 423   # a live VM as a local.vms entry
 ./scripts/new_vm.py create fin --dry-run   # build what the record describes
 python3 -m pytest tests/ -v        # see the deviation in §3
+make check                         # THE gate: ruff, pyright, pytest, tofu fmt + validate
 ```
+
+## 2a. The gate
+
+`make check` — `ruff format --check`, `ruff check`, `pyright`, `pytest`, `tofu fmt -check` and
+`tofu init -backend=false && tofu validate`. `.github/workflows/ci.yml` runs it and so does the
+`guard.py ci` pre-push hook via `[ci] gate` in `.claude/guard.toml`. One list, three declarations
+that must stay identical.
+
+**`tofu plan` is deliberately not in it.** It needs a PVE token and a route to 192.0.2.11; on a
+runner it fails for the one reason that proves nothing about the code. `validate` is the half a
+runner can honestly do — it downloads the provider and type-checks the configuration against it.
+`plan` stays the human step, which §3 is about.
+
+Scaffolded 2026-08-24. Its first run found one real thing: `backup_state.py --list` filtered on
+`parse_backup_name(n)` and then called it again to unpack, so the second call's `tuple | None`
+was only safe because the filter had already run — an invariant living between two lines. Now
+parsed once and carried.
 
 ## 3. State is the whole risk
 

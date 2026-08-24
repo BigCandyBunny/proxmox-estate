@@ -179,16 +179,21 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
 
     if args.list:
-        names = sorted(
-            n for n in list_remote(args.host, args.directory) if parse_backup_name(n)
+        # Parsed once and carried, rather than filtered on a parse and then
+        # parsed again: the second call returns `tuple | None` to a caller that
+        # unpacks it, which is true only because the filter already ran. pyright
+        # was right to refuse it -- the invariant lived between two lines.
+        snapshots = sorted(
+            (name, fields)
+            for name in list_remote(args.host, args.directory)
+            if (fields := parse_backup_name(name))
         )
-        if not names:
+        if not snapshots:
             print("no snapshots on the NAS yet")
             return 0
-        for n in names:
-            ts, serial, digest = parse_backup_name(n)
-            print(f"{ts}  serial {serial:<5} {digest}  {n}")
-        print(f"\n{len(names)} snapshot(s) in {args.host}:{args.directory}")
+        for name, (ts, serial, digest) in snapshots:
+            print(f"{ts}  serial {serial:<5} {digest}  {name}")
+        print(f"\n{len(snapshots)} snapshot(s) in {args.host}:{args.directory}")
         return 0
 
     if not shutil.which("scp"):

@@ -1,0 +1,53 @@
+# CI — proxmox-estate.
+#
+# The gate is `make check`, and the `guard.py ci` pre-push hook runs the same
+# command via [ci] gate in .claude/guard.toml. One list, two callers. A step
+# here that no make target reproduces has forked the gate; fix the target.
+#
+# What this job deliberately does NOT run is `tofu plan`. It needs a PVE API
+# token and a route to 192.0.2.11, neither of which a runner has, and a plan
+# that cannot reach the node fails for the one reason that proves nothing about
+# the code. `tofu validate` is the half that can be checked here.
+name: CI
+
+on:
+  # No branch filter on pull_request: four repos in this estate still default to
+  # `master`, and a `[main]` filter silently runs nothing on those. This one is
+  # `main`, but the habit is what keeps the template safe to copy.
+  pull_request:
+  push:
+    branches: [main, master]
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # Pinned to the control node's interpreter, not "latest". This repo
+          # has no Dockerfile to match: the scripts are shebang-run from the
+          # MacMini, so the MacMini is production.
+          python-version: "3.13"
+
+      # Pinned to what bb runs, so a tool release cannot turn CI red on a
+      # morning nobody touched the code. No pyproject to declare them in — see
+      # the deviation at the top of the Makefile.
+      - name: Install the checkers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install 'ruff==0.16.*' 'pyright==1.1.*' pytest
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          # Matches bb's OpenTofu. `tofu fmt` output has changed between minor
+          # versions before; an unpinned one turns formatting into a moving
+          # target that only CI can see.
+          tofu_version: "1.12.0"
+
+      # The gate. One command, the same one the pre-push hook runs.
+      - name: Gate
+        run: make check
