@@ -5,3 +5,21 @@
 # having one list does.
 [ci]
 gate = "make check"
+
+# The rest of the declaration, added 2026-10-13. Since that day guard.py refuses
+# a guard.toml that leaves a section out: a missing section switched its hook
+# off silently, and this file had been [ci]-only. See ~/.claude/house/enforcement.md.
+
+[tdd]
+# scripts/new_vm.py and backup_state.py; the .tf files are not the tdd hook's.
+source = ["scripts"]
+
+[review]
+# `git push` carrying any of these needs a FINISHED adversary review this
+# session. An apply changes running VMs, and once rebooted production unannounced.
+paths = ["*.tf", "scripts/*"]
+agents = ["adversary"]
+
+[off]
+# A section this repo does without, and why. Delete the line to opt back in.
+spec = "changes that reach a host are planned in docs/plans/<task>-plan.md and their outcome recorded there (house/fleet.md); a sprint log would be a second record of the same decision"
