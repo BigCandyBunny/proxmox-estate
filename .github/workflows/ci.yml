@@ -5,7 +5,7 @@
 # here that no make target reproduces has forked the gate; fix the target.
 #
 # What this job deliberately does NOT run is `tofu plan`. It needs a PVE API
-# token and a route to 192.0.2.11, neither of which a runner has, and a plan
+# token and a route to the PVE node (.11), neither of which a runner has, and a plan
 # that cannot reach the node fails for the one reason that proves nothing about
 # the code. `tofu validate` is the half that can be checked here.
 name: CI

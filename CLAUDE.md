@@ -8,7 +8,7 @@
 
 ## 1. What this repo is
 
-The OpenTofu description of the VM estate on `pve.justresults.no` (192.0.2.11), a single PVE
+The OpenTofu description of the VM estate on `pve.justresults.no` (octet .11), a single PVE
 9.1.7 node. Written 2026-08-01 against the estate **as it actually is**, not as it was assumed to
 be. Eight VMs are adopted and tagged; two remain inventory-only.
 
@@ -55,7 +55,7 @@ make check                         # THE gate: ruff, pyright, pytest, tofu fmt +
 `guard.py ci` pre-push hook via `[ci] gate` in `.claude/guard.toml`. One list, three declarations
 that must stay identical.
 
-**`tofu plan` is deliberately not in it.** It needs a PVE token and a route to 192.0.2.11; on a
+**`tofu plan` is deliberately not in it.** It needs a PVE token and a route to the PVE node (.11); on a
 runner it fails for the one reason that proves nothing about the code. `validate` is the half a
 runner can honestly do — it downloads the provider and type-checks the configuration against it.
 `plan` stays the human step, which §3 is about.

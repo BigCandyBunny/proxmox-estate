@@ -1,5 +1,5 @@
 provider "proxmox" {
-  endpoint = var.endpoint
+  endpoint = local.endpoint
 
   # api-user@pam!homelab_II. Privilege separation is off, so the token carries
   # the user's rights: PVEVMAdmin on / and PVEDatastoreUser on /storage as of

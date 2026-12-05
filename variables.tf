@@ -1,7 +1,22 @@
-variable "endpoint" {
-  description = "PVE API endpoint. Single node; there is no cluster."
+variable "lan_prefix" {
+  description = <<-EOT
+    First three octets of the LAN. A fact about the control node, not the code:
+    when unset it is read from ~/.config/lan-prefix (scripts/lan.py reads the
+    same file). The repo is public; the prefix is not.
+  EOT
   type        = string
-  default     = "https://192.0.2.11:8006/"
+  default     = null
+
+  validation {
+    condition     = var.lan_prefix == null || trimspace(coalesce(var.lan_prefix, " ")) == "" || can(regex("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$", trimspace(var.lan_prefix)))
+    error_message = "lan_prefix must be exactly three octets, like 192.0.2."
+  }
+}
+
+variable "endpoint" {
+  description = "PVE API endpoint. Single node; there is no cluster. Default: https://<prefix>.11:8006/"
+  type        = string
+  default     = null
 }
 
 variable "api_token" {
@@ -22,9 +37,26 @@ variable "node_name" {
 }
 
 variable "gateway" {
-  description = "Default gateway for statically addressed VMs."
+  description = "Default gateway for statically addressed VMs. Default: <prefix>.1 (OPNsense)"
   type        = string
-  default     = "192.0.2.1"
+  default     = null
+}
+
+locals {
+  # try(): a CI runner has no such file, and `tofu validate` must still pass
+  # there (the variable is unknown during validate, so nothing below fires).
+  # On a plan, an absent, empty or malformed prefix reaches the file() call
+  # whose "path" is the instruction: HCL has no raise, and that error message
+  # is the one that names the fix. There is no fallback prefix, because the
+  # fallback was the real one.
+  _lan_prefix_given = trimspace(coalesce(var.lan_prefix, " ")) != "" ? trimspace(var.lan_prefix) : try(trimspace(file(pathexpand("~/.config/lan-prefix"))), "")
+  lan_prefix = (
+    can(regex("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$", local._lan_prefix_given))
+    ? local._lan_prefix_given
+    : file("[no usable LAN prefix] write exactly three octets to ~/.config/lan-prefix, or set TF_VAR_lan_prefix")
+  )
+  endpoint = coalesce(var.endpoint, "https://${local.lan_prefix}.11:8006/")
+  gateway  = coalesce(var.gateway, "${local.lan_prefix}.1")
 }
 
 variable "ssh_public_key" {

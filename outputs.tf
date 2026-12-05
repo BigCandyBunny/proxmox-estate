@@ -13,7 +13,7 @@ output "ansible_inventory" {
     claude_vms = {
       hosts = {
         for k, v in local.vms : "vm-${v.vm_id}" => {
-          ansible_host = "192.0.2.${substr(tostring(v.vm_id), 1, 2)}"
+          ansible_host = "${local.lan_prefix}.${substr(tostring(v.vm_id), 1, 2)}"
           ansible_user = "leif"
         } if v.claude_vm
       }

@@ -36,7 +36,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT_HOST = "root@192.0.2.11"
+from lan import pve_node
+
 DEFAULT_DIR = "/mnt/pve/proxmox_backup/tofu-state"
 DEFAULT_KEEP = 30
 SSH_KEY = str(Path.home() / ".ssh" / "id_ed25519")
@@ -171,12 +172,16 @@ def main(argv: list[str]) -> int:
         default=Path(__file__).resolve().parents[1] / "terraform.tfstate",
     )
     ap.add_argument(
-        "--host", default=DEFAULT_HOST, help="host that mounts the TrueNAS export"
+        "--host",
+        default=None,
+        help="host that mounts the TrueNAS export (default: the PVE node)",
     )
     ap.add_argument("--dir", dest="directory", default=DEFAULT_DIR)
     ap.add_argument("--keep", type=int, default=DEFAULT_KEEP)
     ap.add_argument("--list", action="store_true", help="list snapshots and exit")
     args = ap.parse_args(argv)
+    if args.host is None:
+        args.host = pve_node()
 
     if args.list:
         # Parsed once and carried, rather than filtered on a parse and then

@@ -240,7 +240,10 @@ class TestSpecToHcl:
         assert "vm_id       = 423" in hcl
         assert 'generation  = "C"' in hcl
         assert 'mac_address = "BC:24:11:A0:A0:4B"' in hcl
-        assert 'ipv4        = "192.0.2.23/24"' in hcl
+        # The prefix is a variable, never a literal: vms.tf is public.
+        assert 'ipv4        = "${local.lan_prefix}.23/24"' in hcl
+        # The nameserver read from the guest is OPNsense at .1: a variable too.
+        assert 'servers = ["${local.lan_prefix}.1"]' in hcl
         assert "claude_vm = true" in hcl
         assert hcl.rstrip().endswith("}")
 
@@ -663,3 +666,31 @@ class TestRunConverge:
         with pytest.raises(SystemExit) as exc:
             run_converge(423, self._dir(tmp_path), runner=runner)
         assert "ansible-playbook" in str(exc.value)
+
+
+class TestASecondPrefix:
+    """Every other test runs under 192.0.2, so a literal 192.0.2 would pass
+    them all. Under a second prefix it cannot."""
+
+    @pytest.fixture(autouse=True)
+    def other_prefix(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("LAN_PREFIX", "198.51.100")
+
+    def test_the_gateway_follows_the_prefix(self) -> None:
+        live = qm_config_to_spec(GEN_C_FRESH, vm_id=423)
+        spec = fin_spec()
+        spec["ipv4"] = "198.51.100.23/24"
+        joined = "\n".join(plan_commands(live, spec))
+        assert "gw=198.51.100.1" in joined
+
+    def test_the_convention_address_follows_the_prefix(self) -> None:
+        specs = {"fin": {"vm_id": 423, "ipv4": None}}
+        assert claimed_addresses(specs, exclude="x") == {"198.51.100.23": 423}
+
+    def test_only_the_estate_prefix_becomes_a_variable(self) -> None:
+        spec = fin_spec()
+        spec["ipv4"] = "198.51.100.23/24"
+        spec["dns"] = {"domain": None, "servers": ["198.51.100.1", "9.9.9.9"]}
+        hcl = spec_to_hcl("fin", spec)
+        assert 'ipv4        = "${local.lan_prefix}.23/24"' in hcl
+        assert 'servers = ["${local.lan_prefix}.1", "9.9.9.9"]' in hcl

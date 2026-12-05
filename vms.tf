@@ -141,7 +141,7 @@ locals {
       # after converging on the 8003 shape and this one cannot borrow "B".
       generation  = "C"
       mac_address = "BC:24:11:A0:A0:4B"
-      ipv4        = "192.0.2.23/24"
+      ipv4        = "${local.lan_prefix}.23/24"
       # Into the Claude standard now the repurpose has landed (2026-08-22),
       # replacing the hold-out this entry carried while 423 was Gen A.
       claude_vm = true
@@ -151,7 +151,7 @@ locals {
       # undone by the next rebuild, and the config would stop matching the guest.
       ssh_keys = [var.pve_root_public_key, var.ssh_public_key]
       # A nameserver but no search domain — 8003 sets none.
-      dns = { domain = null, servers = ["192.0.2.1"] }
+      dns = { domain = null, servers = ["${local.lan_prefix}.1"] }
       disks = [
         { interface = "scsi0", datastore_id = "local-lvm", size = 32, ssd = false },
       ]
@@ -177,7 +177,7 @@ locals {
       cpu_type    = "host"
       generation  = "A"
       mac_address = "BC:24:11:31:27:54"
-      ipv4        = "192.0.2.25/24"
+      ipv4        = "${local.lan_prefix}.25/24"
       claude_vm   = true
       disks = [
         { interface = "scsi0", datastore_id = "fast10", size = 90, ssd = true },
@@ -200,7 +200,7 @@ locals {
       agent    = true
       cdrom    = true # sata0: cdrom, an empty drive; declaring it stops the
       # provider proposing its removal
-      dns = { domain = "ai.home.justresults.no", servers = ["192.0.2.1"] }
+      dns = { domain = "ai.home.justresults.no", servers = ["${local.lan_prefix}.1"] }
     }
 
     dvlp = {
@@ -427,7 +427,7 @@ resource "proxmox_virtual_environment_vm" "estate" {
       ip_config {
         ipv4 {
           address = each.value.ipv4 == null ? "dhcp" : each.value.ipv4
-          gateway = each.value.ipv4 == null ? null : var.gateway
+          gateway = each.value.ipv4 == null ? null : local.gateway
         }
       }
     }

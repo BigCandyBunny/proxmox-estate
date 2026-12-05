@@ -39,11 +39,10 @@ import time
 import urllib.parse
 from pathlib import Path
 
-NODE = "root@192.0.2.11"
+from lan import lan_prefix, pve_node
+
 SSH_KEY = str(Path.home() / ".ssh" / "id_ed25519")
 GOLDEN_TEMPLATE = 8003
-SUBNET = "192.0.2"
-GATEWAY = "192.0.2.1"
 BRIDGE = "vmbr0"
 CLASS_PREFIXES = ("prod-", "dvlp-", "temp-")
 
@@ -251,6 +250,21 @@ def _hcl_value(value: object) -> str:
     return json.dumps(str(value))
 
 
+def _address_hcl(address: str | None) -> object:
+    """An address under the estate prefix, as `"${local.lan_prefix}.N[/M]"`.
+
+    vms.tf is public and the prefix is not, so the record names the variable,
+    never the literal: static addresses and nameservers alike. An address
+    outside the prefix renders as written.
+    """
+    if not address:
+        return address
+    prefix = lan_prefix() + "."
+    if address.startswith(prefix):
+        return Raw(f'"${{local.lan_prefix}}.{address[len(prefix) :]}"')
+    return address
+
+
 def _aligned(pairs: list[tuple[str, object]], indent: str = "      ") -> list[str]:
     """Render `key = value` lines with the `=` aligned, as vms.tf does."""
     if not pairs:
@@ -279,7 +293,7 @@ def spec_to_hcl(name: str, spec: dict) -> str:
         ("cpu_type", spec["cpu_type"]),
         ("generation", spec["generation"]),
         ("mac_address", spec["mac_address"]),
-        ("ipv4", spec.get("ipv4")),
+        ("ipv4", _address_hcl(spec.get("ipv4"))),
     ]
 
     extra: list[tuple[str, object]] = [("claude_vm", bool(spec.get("claude_vm")))]
@@ -305,7 +319,9 @@ def spec_to_hcl(name: str, spec: dict) -> str:
         # inlining two public keys into the record.
         extra.append(("ssh_keys", Raw("[var.pve_root_public_key, var.ssh_public_key]")))
     if spec.get("dns"):
-        extra.append(("dns", spec["dns"]))
+        dns = dict(spec["dns"])
+        dns["servers"] = [_address_hcl(s) for s in dns.get("servers") or []]
+        extra.append(("dns", dns))
 
     lines = [f"    {name} = {{"]
     lines += _aligned(core)
@@ -367,7 +383,7 @@ def address_check_scope(opnsense_checked: bool) -> str:
     if opnsense_checked:
         return ""
     return (
-        "UNCHECKED: OPNsense (192.0.2.1) holds the DHCP pool and the static\n"
+        "UNCHECKED: OPNsense (the gateway, .1) holds the DHCP pool and the static\n"
         "  mappings, and was not consulted — no read-only API credential is\n"
         "  configured here. A silent address is not proof of a free one: it may\n"
         "  sit inside the pool. Confirm in the OPNsense UI before you rely on it."
@@ -384,7 +400,7 @@ def convention_address(vm_id: int) -> str:
 
     Author: Leif Naess
     """
-    return f"{SUBNET}.{vm_id % 100}"
+    return f"{lan_prefix()}.{vm_id % 100}"
 
 
 def claimed_addresses(specs: dict, exclude: str) -> dict[str, int]:
@@ -573,7 +589,7 @@ def plan_commands(live: dict, spec: dict) -> list[str]:
     # that will never have one.
     if not live.get("ip_config_present") or live.get("ipv4") != spec.get("ipv4"):
         if spec.get("ipv4"):
-            sets.append(f"--ipconfig0 ip={spec['ipv4']},gw={GATEWAY}")
+            sets.append(f"--ipconfig0 ip={spec['ipv4']},gw={lan_prefix()}.1")
         else:
             sets.append("--ipconfig0 ip=dhcp")
 
@@ -687,7 +703,7 @@ def _ssh(*args: str) -> str:
             "BatchMode=yes",
             "-o",
             "ConnectTimeout=10",
-            NODE,
+            pve_node(),
             *args,
         ],
         capture_output=True,
@@ -696,7 +712,7 @@ def _ssh(*args: str) -> str:
     )
     if result.returncode != 0:
         raise SystemExit(
-            f"ssh to {NODE} failed ({result.returncode}): "
+            f"ssh to {pve_node()} failed ({result.returncode}): "
             f"{result.stderr.strip() or result.stdout.strip()}"
         )
     return result.stdout
@@ -782,7 +798,7 @@ def address_answers(address: str) -> bool:
             "BatchMode=yes",
             "-o",
             "ConnectTimeout=10",
-            NODE,
+            pve_node(),
             (
                 f"if ping -c2 -W2 {shlex.quote(address)} >/dev/null 2>&1; "
                 "then echo LIVE; else echo DEAD; fi"
@@ -853,7 +869,7 @@ def wait_for(vm_id: int, address: str | None, timeout: int = 180) -> None:
                 "BatchMode=yes",
                 "-o",
                 "ConnectTimeout=5",
-                NODE,
+                pve_node(),
                 f"qm agent {vm_id} ping",
             ],
             capture_output=True,

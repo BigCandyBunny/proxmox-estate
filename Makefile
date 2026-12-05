@@ -10,7 +10,7 @@
 # > Ruff and pyright still apply, invoked directly.
 #
 # What `check` deliberately does NOT run is `tofu plan`. It needs a PVE API
-# token and a route to 192.0.2.11; on a runner it would fail for the one
+# token and a route to the PVE node (.11); on a runner it would fail for the one
 # reason that proves nothing about the code. `plan` stays a human step, and
 # CLAUDE.md §3 is why it is the one that matters.
 .PHONY: check fmt lint typecheck test tofu-fmt tofu-validate fix

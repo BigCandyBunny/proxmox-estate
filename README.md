@@ -1,6 +1,6 @@
 # proxmox-estate
 
-OpenTofu description of the VM estate on `pve.justresults.no` (192.0.2.11), a single PVE 9.1.7
+OpenTofu description of the VM estate on `pve.justresults.no` (octet .11), a single PVE 9.1.7
 node. Written 2026-08-01 against the estate as it actually is, not as it was assumed to be.
 
 **Status: nine VMs adopted and tagged, and nothing is inventory-only.** `tofu plan` reports
@@ -62,7 +62,7 @@ says so loudly and exits 3 — the apply is not re-run to "fix" it.
 To restore:
 
 ```
-ssh root@192.0.2.11 'zcat /mnt/pve/proxmox_backup/tofu-state/<snapshot>' > terraform.tfstate
+ssh root@"$(cat ~/.config/lan-prefix).11" 'zcat /mnt/pve/proxmox_backup/tofu-state/<snapshot>' > terraform.tfstate
 tofu plan     # must report no changes
 ```
 
@@ -121,7 +121,7 @@ node:
 | --- | --- | --- |
 | `qm list` on the node | which VMIDs exist | yes |
 | `local.vms` | which addresses the record hands out, via `vmid % 100` | yes |
-| **OPNsense** (192.0.2.1) | the DHCP pool, static mappings, reservations | **no** — no read-only API credential |
+| **OPNsense** (.1) | the DHCP pool, static mappings, reservations | **no** — no read-only API credential |
 
 Occupied suffixes as of 2026-08-22:
 
@@ -141,7 +141,7 @@ prints that the pool went unchecked rather than letting a clean ping read as pro
 
 **Prefer `ipv4 = null`.** Seven of nine entries are DHCP already, and a static address written into
 cloud-init is a claim staked without asking the router. But DHCP moves the risk rather than removing
-it: `outputs.tf` computes `ansible_host` as `192.0.2.<vmid % 100>` whatever the record says, so a
+it: `outputs.tf` computes `ansible_host` as `<prefix>.<vmid % 100>` whatever the record says, so a
 guest that leases anything else is reachable *and* wrong — Ansible keeps addressing a host nobody
 answers on. The address therefore has to be reserved in OPNsense against the VM's MAC, and `create`
 reads the guest agent after boot to prove the machine actually landed on its convention address.
@@ -150,12 +150,17 @@ That check is the reason DHCP is safe here rather than merely easier.
 ## Setup
 
 ```
+printf '<first three octets>\n' > ~/.config/lan-prefix   # once per machine, mode 600, never committed
 export PROXMOX_VE_API_TOKEN="$(cat ~/.config/pve-token)"
 tofu init
 tofu plan          # must report 0 to change, 0 to destroy
 ```
 
 The token is `root@pam!claude-api-user`. Its secret never enters this repo.
+
+The LAN prefix stays out of the repo too. `variables.tf` (`local.lan_prefix`) and `scripts/lan.py`
+read `~/.config/lan-prefix`; `TF_VAR_lan_prefix` and `LAN_PREFIX` override it. With none of them set,
+plan and the scripts stop rather than guess. The last octet stays in the code: it is the VMID convention.
 
 ## The rule
 
