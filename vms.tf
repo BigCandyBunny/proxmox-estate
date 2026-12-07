@@ -75,7 +75,8 @@ locals {
       # when inventory became tag-derived. Brought into the standard 2026-08-05.
       claude_vm = true
       disks = [
-        { interface = "scsi0", datastore_id = "local-lvm", size = 64, ssd = false },
+        # Moved off the unmirrored NVMe (local-lvm) onto fast10 on 2026-12-07.
+        { interface = "scsi0", datastore_id = "fast10", size = 64, ssd = false },
       ]
     }
 
