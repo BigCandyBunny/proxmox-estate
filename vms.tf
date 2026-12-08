@@ -143,8 +143,7 @@ locals {
       generation  = "C"
       mac_address = "BC:24:11:A0:A0:4B"
       ipv4        = "${local.lan_prefix}.23/24"
-      # Into the Claude standard now the repurpose has landed (2026-08-22),
-      # replacing the hold-out this entry carried while 423 was Gen A.
+      # In the Claude standard from the 2026-08-22 repurpose until retirement.
       claude_vm = false # retired 2026-12-07, stopped until destroyed
       agent     = true
       # 8003 seeds the builder's root@pve key beside leif's, so every clone of it
@@ -221,6 +220,11 @@ locals {
         { interface = "scsi1", datastore_id = "fast10", size = 60, ssd = true },
         { interface = "scsi2", datastore_id = "tank10", size = 200, ssd = false },
       ]
+      # Not declared: scsi3, 300 GiB on tank10, backup=0. The lake copy at /mnt/lake,
+      # imported on demand from vm-222 (claude-vm-standard
+      # docs/plans/vm-consolidation-plan.md). The provider tracks only the disks it
+      # was given, so declaring it makes the plan ADD a disk on scsi3 (measured
+      # 2026-12-08), and the disk block has no `backup` field either.
     }
   }
 

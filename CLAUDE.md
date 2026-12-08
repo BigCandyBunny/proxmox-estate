@@ -10,7 +10,8 @@
 
 The OpenTofu description of the VM estate on `pve.justresults.no` (octet .11), a single PVE
 9.1.7 node. Written 2026-08-01 against the estate **as it actually is**, not as it was assumed to
-be. Eight VMs are adopted and tagged; two remain inventory-only.
+be. Nine VMs are adopted and none is inventory-only; four of them were retired on 2026-12-07 and
+carry only the `tofu` tag.
 
 It does not create VMs — they all existed first. It exists for two things:
 
