@@ -3,8 +3,8 @@
 OpenTofu description of the VM estate on `pve.justresults.no` (octet .11), a single PVE 9.1.7
 node. Written 2026-08-01 against the estate as it actually is, not as it was assumed to be.
 
-**Status: nine VMs adopted and tagged, and nothing is inventory-only.** `tofu plan` reports
-`No changes. Your infrastructure matches the configuration.`
+**Status: nine VMs adopted, nothing inventory-only; five tagged `claude_vms`, four retired.**
+`tofu plan` reports `No changes. Your infrastructure matches the configuration.`
 
 ## Why this exists
 
@@ -203,6 +203,10 @@ fractional disks. Three were stopped, so their disks were grown to the next whol
 **Growing a disk is irreversible**: neither Proxmox nor ZFS can shrink one. That is why it was done
 only on powered-off VMs — except `ai`, whose disk was grown online (89.5 → 90 GiB) and then
 converged on the 8003 shape during a planned window.
+
+Disks also grow by hand after adoption: 222's root to 120 GiB, 224's to 48 GiB and 428's to 160 GiB
+by 2026-12-07. The record then follows the machine, as in #2: a plan that proposes the smaller size
+is stale config, never a change to apply, and the provider refuses the shrink anyway.
 
 `fin` 423 was the last one left at 104.5 GiB. It was rebuilt from template 8003 on 2026-08-22 onto a
 whole 32 GiB disk, so the computed filter adopted it with no code change — which is what that filter
