@@ -190,7 +190,8 @@ managed = { for k, v in local.vms : k => v
 ```
 
 **Managed (9)** — `vbtpro` 222, `jesse` 224, `ai` 225, `prod` 229, `n8n` 230, `web` 420,
-`aiec` 421, `fin` 423, `dvlp` 428.
+`aiec` 421, `fin` 423, `dvlp` 428. `n8n`, `web`, `aiec` and `fin` were retired on 2026-12-07 and
+are stopped until destroyed on or after 2026-12-21: still managed, no longer tagged `claude_vms`.
 
 **Inventory-only (0)** — `fin` 423 was the last, and it left the category by being rebuilt.
 

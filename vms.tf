@@ -32,7 +32,7 @@ locals {
       ipv4        = null # dhcp
       claude_vm   = true
       disks = [
-        { interface = "scsi0", datastore_id = "fast10", size = 39, ssd = true },
+        { interface = "scsi0", datastore_id = "fast10", size = 120, ssd = true }, # grown by hand, recorded 2026-12-08
         { interface = "scsi1", datastore_id = "tank10", size = 500, ssd = true },
       ]
     }
@@ -49,7 +49,7 @@ locals {
       claude_vm   = true
       # Note sata0, not scsi1 — the only VM in the estate with a SATA disk.
       disks = [
-        { interface = "scsi0", datastore_id = "fast10", size = 18, ssd = true },
+        { interface = "scsi0", datastore_id = "fast10", size = 48, ssd = true }, # grown by hand, recorded 2026-12-08
         { interface = "sata0", datastore_id = "tank10", size = 200, ssd = false },
       ]
     }
@@ -89,7 +89,7 @@ locals {
       generation  = "B"
       mac_address = "BC:24:11:81:94:47"
       ipv4        = null
-      claude_vm   = true
+      claude_vm   = false # retired 2026-12-07, stopped until destroyed
       disks = [
         { interface = "scsi0", datastore_id = "local-lvm", size = 50, ssd = false },
       ]
@@ -104,7 +104,7 @@ locals {
       generation  = "B"
       mac_address = "BC:24:11:A3:6C:FD"
       ipv4        = null
-      claude_vm   = true
+      claude_vm   = false # retired 2026-12-07, stopped until destroyed
       disks = [
         { interface = "scsi0", datastore_id = "local-lvm", size = 32, ssd = false },
       ]
@@ -119,7 +119,7 @@ locals {
       generation  = "B"
       mac_address = "BC:24:11:B8:04:FE"
       ipv4        = null
-      claude_vm   = true
+      claude_vm   = false # retired 2026-12-07, stopped until destroyed
       disks = [
         { interface = "scsi0", datastore_id = "local-lvm", size = 32, ssd = false },
       ]
@@ -145,7 +145,7 @@ locals {
       ipv4        = "${local.lan_prefix}.23/24"
       # Into the Claude standard now the repurpose has landed (2026-08-22),
       # replacing the hold-out this entry carried while 423 was Gen A.
-      claude_vm = true
+      claude_vm = false # retired 2026-12-07, stopped until destroyed
       agent     = true
       # 8003 seeds the builder's root@pve key beside leif's, so every clone of it
       # carries two. Recorded rather than stripped: dropping it here would be
@@ -207,15 +207,17 @@ locals {
     dvlp = {
       vm_id       = 428
       description = "dvlp-app-py403"
-      cores       = 2
+      # 4 cores, cpu host and a 160 GiB root since the 2026-12-07 consolidation
+      # made it the one development host; recorded 2026-12-08.
+      cores       = 4
       memory      = 32768
-      cpu_type    = "x86-64-v2-AES"
+      cpu_type    = "host"
       generation  = "B"
       mac_address = "BC:24:11:5A:5F:AA"
       ipv4        = null
       claude_vm   = true
       disks = [
-        { interface = "scsi0", datastore_id = "local-lvm", size = 64, ssd = false },
+        { interface = "scsi0", datastore_id = "local-lvm", size = 160, ssd = false },
         { interface = "scsi1", datastore_id = "fast10", size = 60, ssd = true },
         { interface = "scsi2", datastore_id = "tank10", size = 200, ssd = false },
       ]
