@@ -214,8 +214,9 @@ was for. It is Gen C: the 8003 era, which restores cloud-init on the Gen B hardw
 
 **Out of scope entirely** — `327 win` (Windows Server 2025 on OVMF with a TPM; modelling
 `efi_disk`/`tpm_state` to import it risks rebuilding a machine Tofu buys nothing for), and templates
-`8001`/`8002`/`8003`. The golden template 8003 was built by hand on purpose: a template is built once
-and cloned forever, so describing it in Tofu would be ceremony around a one-off. **Clones** are what
+`8001`/`8002`/`8003`. 327 was retired on 2026-12-10 (unused, licence expiring) and is destroyed
+by hand on or after 2026-12-24: `qm destroy 327 --purge`, no `vms.tf` entry to remove. The golden
+template 8003 was built by hand on purpose: a template is built once and cloned forever, so describing it in Tofu would be ceremony around a one-off. **Clones** are what
 Tofu should own.
 
 ## Conventions this file preserves
