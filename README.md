@@ -1,10 +1,10 @@
 # proxmox-estate
 
-OpenTofu description of the VM estate on `pve.justresults.no` (octet .11), a single PVE 9.1.7
+OpenTofu description of the VM estate on `pve.justresults.no` (octet .11), a single PVE 9.2
 node. Written 2026-08-01 against the estate as it actually is, not as it was assumed to be.
 
 **Status: nine VMs adopted, nothing inventory-only; five tagged `claude_vms`, four retired.**
-`tofu plan` reports `No changes. Your infrastructure matches the configuration.`
+`tofu plan` must propose no change to any VM.
 
 ## Why this exists
 
@@ -27,7 +27,7 @@ Three reasons, then:
    the same act, in that order. Before this, a machine was built by hand and its shape transcribed
    into the record afterwards — which is a chase, and it lost every race it ran.
 
-At ten VMs, Tofu's honest value is documentation and repeatability, not speed. It pays back the
+At this size, Tofu's honest value is documentation and repeatability, not speed. It pays back the
 first time a box is rebuilt from scratch.
 
 ## State backup
@@ -123,11 +123,11 @@ node:
 | `local.vms` | which addresses the record hands out, via `vmid % 100` | yes |
 | **OPNsense** (.1) | the DHCP pool, static mappings, reservations | **no** — no read-only API credential |
 
-Occupied suffixes as of 2026-08-22:
+Occupied suffixes as of 2026-12-12, the retired machines included until they are destroyed:
 
 ```
-222->.22  224->.24  225->.25  229->.29  230->.30  327->.27
-420->.20  421->.21  423->.23  428->.28  8003->.03
+222->.22  224->.24  225->.25  229->.29  428->.28  8003->.03
+retired: 230->.30  327->.27  420->.20  421->.21  423->.23
 ```
 
 A free VMID is **not** a free address. `429` was unused and `.29` is `prod` 229's — building it put
@@ -156,7 +156,8 @@ tofu init
 tofu plan          # must report 0 to change, 0 to destroy
 ```
 
-The token is `root@pam!claude-api-user`. Its secret never enters this repo.
+The token needs to create, configure and delete VMs, and nothing more. It stays in that file, mode 600,
+and never enters this repo.
 
 The LAN prefix stays out of the repo too. `variables.tf` (`local.lan_prefix`) and `scripts/lan.py`
 read `~/.config/lan-prefix`; `TF_VAR_lan_prefix` and `LAN_PREFIX` override it. With none of them set,
@@ -236,9 +237,12 @@ Adoption must change nothing, so the config mirrors reality even where reality i
 - **`tags`** — `tofu` marks Tofu ownership, `claude_vms` marks which hosts get the Claude standard.
   Generation is deliberately *not* tagged: it is already in `local.vms`, and a `gen-b` tag becomes a
   lie the moment the host is rebuilt from 8003.
-- **No `agent` block** — the guest agent is absent everywhere. Declaring one writes config where
+- **No `agent` block** — the guest agent is absent on most VMs. Declaring one writes config where
   there is none, and enabling it before a host is rebuilt from 8003 would make the provider block
   waiting for an IP that never arrives.
+- **`firewall` on the network card** is set on every running VM. Proxmox filters a VM's traffic only
+  when the card carries the flag, so a plan that turns it off is never one to apply. The rules
+  themselves live on the node, not here.
 - **`scsi_hardware` and `numa` differ by generation** — recorded, not normalised. Normalising would
   rewrite live disk controllers.
 
@@ -250,11 +254,7 @@ required. The warning is unavoidable until the provider changes its schema.
 
 ## Next
 
-1. **Watch the memory ceiling.** Sizing `fin` to 32 GiB took the node to 280 GiB committed against
-   314 GiB of RAM, with ARC capped at 32 GiB on top. Committed is not used, so it holds — but the
-   next 32 GiB guest does not fit, and `fin` still runs 2 cores.
+1. **Destroy the retired VMs** on the dates above, and remove their entries here in the same change.
 2. **Give OPNsense a read-only API key**, and teach `new_vm.py` to ask it. It is the only authority
    on the DHCP pool and the static mappings, and it is the one check the builder cannot make — so
    the last word on "is this address free" is still a human opening the OPNsense UI.
-3. **Back up the state file.** It is local and gitignored. From here `tofu apply` can modify real
-   VMs, and `prevent_destroy` is the only thing between a bad edit and a deleted machine.
