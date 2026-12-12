@@ -31,6 +31,9 @@ locals {
       mac_address = "BC:24:11:F9:9E:37"
       ipv4        = null # dhcp
       claude_vm   = true
+      # NIC firewall, set live 2026-12-12: PVE filters VM-to-VM traffic, and only on
+      # a card that carries this flag. Without it here an apply takes it off again.
+      firewall = true
       disks = [
         { interface = "scsi0", datastore_id = "fast10", size = 120, ssd = true }, # grown by hand, recorded 2026-12-08
         { interface = "scsi1", datastore_id = "tank10", size = 500, ssd = true },
@@ -47,6 +50,7 @@ locals {
       mac_address = "BC:24:11:31:1E:65"
       ipv4        = null
       claude_vm   = true
+      firewall    = true # as vbtpro
       # Note sata0, not scsi1 — the only VM in the estate with a SATA disk.
       disks = [
         { interface = "scsi0", datastore_id = "fast10", size = 48, ssd = true }, # grown by hand, recorded 2026-12-08
